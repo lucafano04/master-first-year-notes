@@ -3,32 +3,24 @@
 \usepackage{fontawesome5} % Required for the cover watermark
 
 % ==========================================
+% ENCODING, LANGUAGE & MATH BASE
+% ==========================================
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{etoolbox}
+\usepackage{amsmath, amsthm, mathtools}
+\usepackage{stmaryrd}
+
+% ==========================================
 % KOMA-SCRIPT FONT SETTINGS & PREMIUM FONTS
 % ==========================================
-\usepackage{newpxtext, newpxmath}       % Palatino font for body and math
+\usepackage{newpxtext, newpxmath}       % Palatino font for body and math (includes amssymb)
 \usepackage[scaled=0.95]{inconsolata}   % Sleek modern monospace font for code
-\usepackage[scaled=0.92]{helvet}       % Clean sans-serif for headings
+\usepackage[scaled=0.92]{helvet}        % Clean sans-serif for headings
 
 \setkomafont{disposition}{\sffamily\bfseries}
 \setkomafont{descriptionlabel}{\normalfont\bfseries}
 \setkomafont{pageheadfoot}{\normalfont\small}
-
-% ==========================================
-% PACKAGES
-% ==========================================
-\usepackage[utf8]{inputenc}
-\usepackage[T1]{fontenc}
-\usepackage[english]{babel}
-\usepackage{etoolbox}
-
-% --- PREVENT \Bbbk AND \openbox COLLISIONS ---
-\let\Bbbk\undefined
-\let\openbox\undefined
-% ---------------------------------------------
-
-% Matematica e Informatica Teorica
-\usepackage{amsmath, amssymb, amsthm, mathtools}
-\usepackage{stmaryrd} % Simboli aggiuntivi
 
 % Layout e Geometria
 \usepackage{geometry}
@@ -150,7 +142,6 @@
 \newacronym{risc}{RISC}{Reduced Instruction Set Computer}
 \newacronym{gpr}{GPR}{General-Purpose Register}
 \newacronym{cu}{CU}{Control Unit}
-\newacronym{simd}{SIMD}{Single Instruction, Multiple Data}
 \newacronym{fp}{FP}{Floating-Point}
 \newacronym[parent=fp]{fpu}{FPU}{\gls{fp} Unit}
 \newacronym[parent=fp]{mflops}{MFLOPS}{Million \gls{fp} Operations Per Second}
@@ -197,13 +188,19 @@
 \newacronym{dlp}{DLP}{Data Level Parallelism}
 \newacronym{smt}{SMT}{Simultaneous MultiThreading}
 \newacronym{cmp}{CMP}{Chip MultiProcessing}
-\newacronym{asid}{ASID}{Address Space IDentifiers}
 \newacronym{vliw}{VLIW}{Very Long Instruction Word}
 \newacronym{iw}{IW}{Instruction Window}
 \newacronym{alat}{ALAT}{Advanced Load Address Table}
 \newacronym{nop}{NOP}{No Operation}
 \newacronym{epic}{EPIC}{Explicitly Parallel Instruction Computer}
 \newacronym{nat}{NaT}{Not A Thing}
+\newacronym{simd}{SIMD}{Single Instruction, Multiple Data}
+\newacronym{sisd}{SISD}{Single Instruction, Single Data}
+\newacronym{mimd}{MIMD}{Multiple Instruction, Multiple Data}
+\newacronym{asid}{ASID}{Address Space Identifier}
+\newacronym{vlr}{VLR}{Vector Length Register}
+\newacronym{gpu}{GPU}{Graphical Processor Unit}
+\newacronym{simt}{SIMT}{Single Instruction, Multiple Threads}
 
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 
@@ -265,6 +262,14 @@
 ]{concept}{Concept}{%
     colback=green!5!white,colframe=green!60!black,fonttitle=\bfseries, breakable%
 }{cpt}
+
+\newtcbtheorem[number within=chapter,
+    crefname={example}{examples},
+    Crefname={Example}{Examples},
+    list inside=exlist
+]{example}{Example}{%
+    colback=teal!5!white,colframe=teal!60!black,fonttitle=\bfseries, breakable%
+}{ex}
 
 
 % ==========================================
@@ -393,6 +398,8 @@
 \include{chapters/08-instructionLevelParallelism}
 \include{chapters/09-ThreadLevelParallelism}
 \include{chapters/10-VLIWarchitectures}
+\include{chapters/11-DataLevelParallelism}
+\include{chapters/12-GeneralPurposeGPU}
 
 
 \backmatter

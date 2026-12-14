@@ -1,0 +1,211 @@
+\chapter{General Purpose \glsfmtshortpl{gpu}}
+\label{ch:gpgpu}
+
+While traditional vector architectures and multimedia \gls{simd} extensions accelerate regular array computations within a single core, many modern workloads exhibit massive data parallelism across millions of independent elements. \textbf{General-Purpose Graphics Processing Units (\glsfmtshortpl{gpu})} evolved from fixed-function graphics rendering pipelines into programmable, massively parallel throughput engines capable of executing thousands of concurrent threads across scientific computing, image processing, and machine learning workloads.
+
+\section{Obscenely Parallel Problems}
+\label{sec:obscenely_parallel_problems}
+
+Certain computational domains—often termed \emph{obscenely parallel} (or embarrassingly parallel) problems—require applying identical arithmetic kernels independently across millions of data elements, generating arithmetic intensities that far exceed the capabilities of latency-optimized scalar processors.
+
+\subsection{Case Study: 2D Spatial Image Convolution}
+
+A canonical example of an obscenely parallel workload is \textbf{2D spatial convolution}, a foundational operation in computer vision and image filtering. In 2D convolution, a small weight matrix (called a \textbf{kernel} or filter, typically $3 \times 3$ or $5 \times 5$) slides across every pixel of an input image. At each pixel position, the kernel weights are multiplied element-wise with the underlying neighborhood of pixels, and the resulting products are summed to produce a single output pixel.
+
+\begin{example}{Computational Workload of Real-Time Full HD Convolution}{hd-convolution-workload}
+    Consider applying a $3 \times 3$ convolution kernel across a real-time Full HD video stream at $60\text{ frames per second (FPS)}$:
+    \begin{itemize}
+        \item \textbf{Spatial Resolution:} A single Full HD frame contains
+        \begin{equation}
+            1920 \times 1080 = 2{,}073{,}600 \text{ pixels per channel.}
+        \end{equation}
+        \item \textbf{Operations per Pixel ($3 \times 3$ Kernel):} Computing each output pixel requires $9$ element-wise multiplications and $8$ additions to sum the $9$ products ($17$ arithmetic operations per pixel).
+        \item \textbf{Single-Channel (Grayscale) Frame:}
+        \begin{align}
+            \text{Multiplications/frame} &= 2{,}073{,}600 \times 9 = 18{,}662{,}400 \\
+            \text{Additions/frame}       &= 2{,}073{,}600 \times 8 = 16{,}588{,}800
+        \end{align}
+        \item \textbf{RGB Color Stream at 60 FPS:} Tripling the workload across the three color channels (Red, Green, Blue) and sustaining $60\text{ FPS}$ yields:
+        \begin{align}
+            \text{Multiplication Rate} &= 18{,}662{,}400 \times 3 \times 60 = 3{,}359{,}232{,}000\text{ mul/s} \approx 3.36\text{ Gmul/s} \\
+            \text{Addition Rate}       &= 16{,}588{,}800 \times 3 \times 60 = 2{,}985{,}984{,}000\text{ add/s} \approx 2.99\text{ Gadd/s}
+        \end{align}
+    \end{itemize}
+    Thus, even a single $3 \times 3$ convolution filter on an HD video stream demands over \textbf{$3\text{ billion}$ multiplications per second} ($\approx 6.35\text{ GOPS}$ total). In modern \textbf{Convolutional Neural Networks (CNNs)}, deep architectures apply \emph{hundreds} of distinct multi-channel kernels of varying sizes across consecutive feature maps, scaling compute requirements into the tens or hundreds of TeraOPS.
+\end{example}
+
+\section{\glsfmtshort{gpu} Design Principles: Latency vs. Throughput}
+\label{sec:gpu_design_principles}
+
+To handle workloads with billions of independent operations efficiently, \gls{gpu} microarchitectures adopt a fundamentally different optimization target than general-purpose \glspl{cpu}.
+
+\begin{definition}{Latency vs. Throughput}{latency-vs-throughput}
+    \begin{itemize}
+        \item \textbf{Latency} is the total time delay required to complete a single operation or task from initiation to completion (measured in clock cycles or nanoseconds).
+        \item \textbf{Throughput} is the aggregate rate at which operations or tasks are completed per unit of time (measured in instructions per second, GFLOPS, or frames per second).
+    \end{itemize}
+\end{definition}
+
+\subsection{\glsfmtshort{cpu} vs. \glsfmtshort{gpu} Architectural Philosophies}
+
+\glspl{cpu} and \glspl{gpu} allocate their silicon transistor budgets around opposing performance metrics:
+
+\begin{table}[htbp]
+\centering
+\caption{Architectural Design Philosophy: Latency-Oriented \glsfmtshortpl{cpu} vs. Throughput-Oriented \glsfmtshortpl{gpu}}
+\label{tab:cpu_vs_gpu_philosophy}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.75\hsize\raggedright\arraybackslash}X|>{\hsize=1.12\hsize\raggedright\arraybackslash}X|>{\hsize=1.13\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Characteristic} & \textbf{CPU Architecture} & \textbf{GPU Architecture} \\ \hline
+\textbf{Primary Design Goal} & \textbf{Minimize Latency:} Execute a single instruction stream as rapidly as possible. & \textbf{Maximize Throughput:} Execute the highest aggregate volume of operations per second. \\ \hline
+\textbf{Target Workloads} & Interactive, sequential, control-intensive applications with complex branching. & Data-parallel workloads capable of tolerating individual operation latency. \\ \hline
+\textbf{Silicon Budget Allocation} & Large multi-level caches, wide out-of-order issue windows, and deep branch predictors. & Dense arrays of lightweight arithmetic units (\glspl{alu}) and large register files for active warps/threads. \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Mechanisms for Latency Reduction in \glsfmtshortpl{cpu}}
+
+Because interactive applications depend on single-thread responsiveness, modern \glspl{cpu} dedicate significant hardware complexity and power to reducing or masking instruction latency:
+\begin{enumerate}
+    \item \textbf{Instruction and Data Prefetching:} Hardware prefetchers predict spatial and strided memory access patterns ahead of demand requests, bringing cache lines into L1/L2 caches before execution stalls occur.
+    \item \textbf{Dynamic Scheduling:} Hardware reservation stations issue instructions as soon as their source operands become ready rather than waiting in strict program order.
+    \item \textbf{Out-of-Order Execution:} Independent instructions downstream bypass stalled long-latency operations (such as cache misses or floating-point divisions) to keep functional units utilized.
+    \item \textbf{Branch Prediction:} Multi-level tournament and neural branch predictors forecast control flow outcomes across basic blocks, preventing front-end pipeline bubbles.
+    \item \textbf{Speculative Execution:} The processor executes instructions past unresolved branches and memory aliases, committing results via a Reorder Buffer (\glsfmtshort{rob}) only once predictions are confirmed.
+\end{enumerate}
+
+\begin{concept}{The Throughput Trade-Off in \glsfmtshortpl{gpu}}{gpu-throughput-tradeoff}
+    While dynamic scheduling, deep speculation, and large low-latency caches minimize single-thread execution time, they consume substantial silicon area and energy per instruction. Because throughput-oriented tasks (such as pixel shading, convolution, and matrix multiplication) possess abundant independent threads and can tolerate individual operation latency, \glspl{gpu} strip away complex out-of-order control logic and dedicate silicon area directly to maximizing arithmetic execution density.
+\end{concept}
+
+\subsection{Mechanisms for Throughput Improvement in \glsfmtshortpl{gpu}}
+\label{subsec:gpu_throughput_mechanisms}
+
+To sustain massive computational throughput, \glspl{gpu} invert the \gls{cpu} transistor allocation strategy by prioritizing execution density over single-thread control complexity:
+\begin{enumerate}
+    \item \textbf{Massive Arrays of Functional Units:} Instead of dedicating silicon to a few complex, wide-issue out-of-order pipelines, \glspl{gpu} replicate hundreds or thousands of lightweight \glspl{fu} and \glspl{alu} across multiple parallel compute cores (Streaming Multiprocessors).
+    \item \textbf{Control Amortization over Execution:} \glspl{gpu} dispense with complex hardware branch predictors, deep reorder buffers, and dynamic dependency-checking logic, dedicating the reclaimed silicon area and power budget directly to arithmetic throughput.
+    \item \textbf{Massive Hardware Multithreading:} Rather than relying on large multi-level caches to prevent memory stalls, \glspl{gpu} maintain hardware register state for thousands of concurrent threads. When one group of threads stalls on a long-latency memory access, the hardware scheduler switches instantaneously (in a single clock cycle) to another ready group of threads, hiding latency through aggregate thread concurrency.
+\end{enumerate}
+
+\section{Extended Taxonomy: From \glsfmtshort{simd} to \glsfmtshort{simt}}
+\label{sec:simt_taxonomy}
+
+Extending Flynn's architectural classification introduced in \cref{ch:data_level_parallelism} (\gls{sisd}, \gls{mimd}, and \gls{simd}), modern \glspl{gpu} introduce a fourth execution paradigm known as \textbf{\glsxtrfull{simt}}.
+
+\begin{definition}{\glsfmtfull{simt}}{simt}
+    \textbf{\glsxtrfull{simt}} is a parallel execution model in which a single instruction stream is broadcast and executed concurrently across multiple independent threads, where each thread maintains its own register state, private local memory, and independent execution path (via hardware predication masks) while operating on distinct data elements.
+\end{definition}
+
+Unlike traditional \gls{simd} vector architectures—which expose fixed vector widths and lockstep execution directly in the \gls{isa}—\gls{simt} allows programmers to write scalar-style thread code while the hardware dynamically groups threads (typically into bundles of $32$ threads called \emph{warps} or \emph{wavefronts}) to execute in lockstep on \gls{simd}-style execution lanes.
+
+\begin{table}[htbp]
+\centering
+\caption{Extended Architectural Taxonomy of Parallel Execution Paradigms}
+\label{tab:extended_flynn_taxonomy}
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.65\hsize\raggedright\arraybackslash}X|>{\hsize=1.35\hsize\raggedright\arraybackslash}X|>{\hsize=1.0\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Paradigm} & \textbf{Execution Mechanism} & \textbf{Representative Hardware} \\ \hline
+\textbf{\glsfmtshort{sisd}} & No hardware parallelism; a single instruction stream executes sequentially on a single data stream. & Traditional single-core scalar processors \\ \hline
+\textbf{\glsfmtshort{mimd}} & Multiple independent threads execute distinct instruction streams over separate data streams. & Multicore \glspl{cpu}, multiprocessor servers \\ \hline
+\textbf{\glsfmtshort{simd}} & A single instruction operates synchronously across multiple packed or vector data elements. & Vector processors (VMIPS), \gls{cpu} AVX/NEON extensions \\ \hline
+\textbf{\glsfmtshort{simt}} & A single instruction is executed concurrently across multiple threads, each with private registers and data. & General-Purpose \glspl{gpu} (GPGPUs) \\ \hline
+\end{tabularx}
+\end{table}
+
+\section{Architectural and Programming Challenges in \glsfmtshortpl{gpu}}
+\label{sec:gpu_challenges}
+
+Scaling execution to thousands of concurrent threads introduces two foundational challenges in both hardware microarchitecture and software design: managing massive thread concurrency without complex scheduling hardware, and coordinating shared data without creating synchronization bottlenecks.
+
+\subsection{Programming and Scheduling Thousands of Threads}
+
+Writing and managing thousands of distinct instruction streams manually is intractable for programmers and prohibitively expensive for hardware schedulers. \gls{gpu} architectures address this through structured execution hierarchy and uniform kernel dispatch:
+\begin{itemize}
+    \item \textbf{Uniform Kernel Execution (\glsfmtshort{simt}):} The programmer writes a single sequential function (a \emph{kernel}) describing the behavior of one thread. At runtime, the \gls{gpu} spawns thousands of instances of this kernel, applying identical instructions across distinct data indices.
+    \item \textbf{Hierarchical Thread Blocks:} Threads are grouped into structured, multi-dimensional batches called \textbf{thread blocks} (or \emph{workgroups}). Grouping threads into fixed-size blocks allows the hardware to dispatch entire blocks onto individual compute units with minimal scheduling state and reduced caching hardware.
+\end{itemize}
+
+\subsection{Thread Synchronization and Independence}
+
+Global synchronization across thousands of active threads would force massive pipeline stalls and nullify throughput gains. Consequently, \gls{gpu} execution models constrain synchronization through two principles:
+\begin{itemize}
+    \item \textbf{Thread Independence Across Blocks:} Algorithms are decomposed so that thread blocks execute completely independently of one another. Because no execution ordering is assumed between different blocks, the hardware can schedule blocks in any order or concurrently across as many compute cores as are available.
+    \item \textbf{Lightweight Local Synchronization Primitives:} Synchronization is restricted strictly to threads residing within the \emph{same} thread block. Because threads in a single block execute on the same physical compute unit, they are close enough in hardware to share low-latency on-chip memory and coordinate via fast hardware barrier instructions (e.g., \texttt{\_\_syncthreads()}).
+\end{itemize}
+
+\begin{concept}{Transparent Scalability via Independent Thread Blocks}{gpu-block-scalability}
+    By forbidding inter-block synchronization and restricting barrier primitives to co-located threads within a single thread block, \gls{gpu} programs achieve \textbf{transparent architectural scalability}: the exact same compiled kernel binary scales seamlessly from entry-level \glspl{gpu} with few compute cores (executing blocks sequentially) to high-end datacenter \glspl{gpu} with dozens of compute cores (executing blocks in parallel).
+\end{concept}
+\section{\glsfmtshort{gpu} Architecture and Execution Workflow}
+\label{sec:gpu_architecture_workflow}
+
+In modern heterogeneous computing systems, a general-purpose \gls{cpu} (acting as the \emph{host}) operates alongside a \gls{gpu} accelerator (acting as the \emph{device}). Because the \gls{cpu} and \gls{gpu} are optimized for opposing design goals, they maintain physically distinct memory spaces: system main memory (\gls{cpu} memory) and dedicated high-bandwidth device memory (\gls{gpu} memory).
+
+\subsection{Heterogeneous Host--Device Execution Workflow}
+
+Executing a data-parallel workload on a \gls{gpu} follows an explicit, four-stage iterative offloading cycle coordinated by the host \gls{cpu}:
+
+\begin{concept}{Iterative \glsfmtshort{gpu} Offloading Workflow}{gpu-execution-workflow}
+    \begin{enumerate}
+        \item \textbf{Host-to-Device Data Transfer:} Copy input datasets from \gls{cpu} main memory into \gls{gpu} device memory across the system interconnect (e.g., PCIe).
+        \item \textbf{Kernel Dispatch and Execution:} Invoke parallel thread grids (\emph{kernels}) on the \gls{gpu} device, distributing thread blocks across compute cores and execution lanes.
+        \item \textbf{Device-to-Host Result Transfer:} Copy computed output buffers back from \gls{gpu} memory to \gls{cpu} memory once kernel execution completes.
+        \item \textbf{Iterative Execution:} Repeat the transfer--compute--retrieve cycle for subsequent computational phases or incoming data batches.
+    \end{enumerate}
+\end{concept}
+
+\begin{observation}{Interconnect Bottlenecks and Arithmetic Intensity}{gpu-pcie-bottleneck}
+    Because host-to-device and device-to-host transfers traverse a bandwidth-limited system bus relative to internal \gls{gpu} memory bandwidth, offloading is advantageous only when the computational workload performs sufficient arithmetic operations per byte transferred (high \emph{arithmetic intensity}) to amortize data copy latency.
+\end{observation}
+
+\subsection{Hierarchical Compute Core and Lane Organization}
+
+Internally, the \gls{gpu} device is organized as an array of parallel compute cores (e.g., \texttt{Core 0} through \texttt{Core 15}), each comprising multiple lockstep execution lanes (\texttt{Lane 0} through \texttt{Lane 15}) directly coupled to high-bandwidth \gls{gpu} memory, as illustrated in \cref{fig:gpu_host_device_arch}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=stealth, font=\small\sffamily]
+    % --- Host Side (CPU & CPU Memory) ---
+    \node[draw=blue!70!black, thick, minimum width=2.4cm, minimum height=2.2cm, align=center] (cpu) at (0, 0.6) {\glsfmtshort{cpu}};
+    \node[draw=blue!70!black, thick, minimum width=2.8cm, minimum height=0.75cm, align=center] (cpumem) at (0, -2.0) {\glsfmtshort{cpu} Memory};
+    \draw[<->, thick] (cpu.south) -- (cpumem.north);
+
+    % --- Device Side (GPU Enclosure & GPU Memory) ---
+    \draw[draw=blue!70!black, thick] (2.3, -1.2) rectangle (12.5, 2.5);
+    \node[font=\small\sffamily] at (7.4, -0.9) {\glsfmtshort{gpu}};
+
+    % Interconnect CPU <-> GPU
+    \draw[<->, thick] (cpu.east) -- (2.3, 0.6);
+
+    % Cores inside GPU (Core 0, Core 1, ..., Core 15)
+    \foreach \x/\cname in {2.6/{Core 0}, 5.1/{Core 1}, 10.0/{Core 15}} {
+        % Green Core Box
+        \draw[draw=green!60!black, thick] (\x, -0.6) rectangle (\x+2.2, 2.3);
+        \node[font=\footnotesize\sffamily] at (\x+1.1, -0.35) {\cname};
+
+        % Red Lane Boxes
+        \node[draw=unitnred, thick, minimum width=1.8cm, minimum height=0.42cm, font=\scriptsize\sffamily] (l0) at (\x+1.1, 1.95) {Lane 0};
+        \node[draw=unitnred, thick, minimum width=1.8cm, minimum height=0.42cm, font=\scriptsize\sffamily] (l1) at (\x+1.1, 1.43) {Lane 1};
+        \node[draw=unitnred, thick, minimum width=1.8cm, minimum height=0.42cm, font=\scriptsize\sffamily] (l15) at (\x+1.1, 0.25) {Lane 15};
+
+        % Dashed vertical lines indicating intermediate lanes
+        \draw[densely dashed, unitnred] (\x+0.2, 1.22) -- (\x+0.2, 0.46);
+        \draw[densely dashed, unitnred] (\x+2.0, 1.22) -- (\x+2.0, 0.46);
+    }
+
+    % Dashed horizontal lines indicating intermediate cores
+    \draw[densely dashed, gray!80!black] (7.55, 2.3) -- (9.75, 2.3);
+    \draw[densely dashed, gray!80!black] (7.55, -0.6) -- (9.75, -0.6);
+
+    % GPU Memory
+    \node[draw=blue!70!black, thick, minimum width=3.6cm, minimum height=0.75cm, align=center] (gpumem) at (7.4, -2.0) {\glsfmtshort{gpu} Memory};
+    \draw[<->, thick] (7.4, -1.2) -- (gpumem.north);
+\end{tikzpicture}
+\caption{Heterogeneous \glsfmtshort{cpu}--\glsfmtshort{gpu} system architecture showing separate host/device memory spaces and hierarchical multi-core, multi-lane \glsfmtshort{gpu} compute organization.}
+\label{fig:gpu_host_device_arch}
+\end{figure}
