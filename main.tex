@@ -2,66 +2,91 @@
 \setcounter{part}{-1}
 
 % ==========================================
-% KOMA-SCRIPT FONT SETTINGS
-% ==========================================
-% Force serif font (classic look) for all headings, labels, and headers/footers
-\setkomafont{disposition}{\normalfont\bfseries}
-\setkomafont{descriptionlabel}{\normalfont\bfseries}
-\setkomafont{pageheadfoot}{\normalfont\small}
-
-% ==========================================
-% PACKAGES
+% 1. BASIC & LANGUAGE PACKAGES
 % ==========================================
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \usepackage[english]{babel}
 \usepackage{multicol}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{etoolbox}
 
-% Matematica e Informatica Teorica
+% Type Y column for tabularx: left-aligned to avoid underfull/overfull badness
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% ==========================================
+% 2. MATHEMATICS (Must be loaded BEFORE newpxmath)
+% ==========================================
 \usepackage{amsmath, amssymb, amsthm, mathtools}
-\usepackage{stmaryrd} % Simboli aggiuntivi (es. parentesi per semantica)
+\usepackage{stmaryrd}
 
-% Layout e Geometria
+% Undefine conflicting math commands before loading newpxmath
+\let\Bbbk\undefined
+\let\openbox\undefined
+
+% ==========================================
+% 3. PREMIUM FONTS & TYPOGRAPHY
+% ==========================================
+\usepackage{newpxtext, newpxmath} % Palatino font for body and math
+\usepackage[varqu,scaled=0.95]{zi4} % Modern Inconsolata for monospace/code
+\usepackage[scaled=0.92]{helvet} % Clean Helvetica for headings
+\usepackage{microtype} % Advanced typographic justification
+
+% 1. Register zi4 font family for T1 encoding
+\DeclareFontFamily{T1}{zi4}{}
+
+% 2. Map missing italic (it) and slanted (sl) shapes to upright (n)
+\DeclareFontShape{T1}{zi4}{m}{it}{<->ssub*zi4/m/n}{}
+\DeclareFontShape{T1}{zi4}{m}{sl}{<->ssub*zi4/m/n}{}
+\DeclareFontShape{T1}{zi4}{b}{it}{<->ssub*zi4/b/n}{}
+\DeclareFontShape{T1}{zi4}{b}{sl}{<->ssub*zi4/b/n}{}
+\DeclareFontShape{T1}{zi4}{bx}{it}{<->ssub*zi4/bx/n}{}
+\DeclareFontShape{T1}{zi4}{bx}{sl}{<->ssub*zi4/bx/n}{}
+
+% Allow line breaking inside \texttt for long code variables
+\appto\ttfamily{\hyphenchar\font=`\-}
+
+% KOMA-Script Font Rules
+\setkomafont{disposition}{\sffamily\bfseries}
+\setkomafont{descriptionlabel}{\normalfont\bfseries}
+\setkomafont{pageheadfoot}{\normalfont\small}
+
+% ==========================================
+% 4. LAYOUT, GEOMETRY & GRAPHICS
+% ==========================================
 \usepackage{geometry}
-% Usiamo inner/outer per il fronte-retro e un offset per la rilegatura
 \geometry{a4paper, inner=2.5cm, outer=2.5cm, bindingoffset=0.5cm, top=2.5cm, bottom=2.5cm}
-\usepackage{float} % Aggiunto per supportare [H] nelle figure
-\usepackage{ccicons} % Added for CC icons
-
-% Grafica e Colori
+\usepackage{float}
+\usepackage{ccicons}
 \usepackage{graphicx}
 \usepackage{xcolor}
-\usepackage{tikz} % Per grafi, automi, architetture
+\usepackage{tikz}
 \usetikzlibrary{automata, positioning, arrows, arrows.meta}
 
 % ==========================================
-% CUSTOMIZATION & BRANDING (UNITN STYLE)
+% 5. BRANDING & CUSTOM COLORS (UNITN STYLE)
 % ==========================================
-% Colore rosso UniTn (approssimato per uso digitale/stampa)
 \definecolor{unitnred}{RGB}{178, 35, 52}
 \definecolor{codebg}{RGB}{245, 245, 245}
 
 % ==========================================
-% HEADER & FOOTER (KOMA-Script Native)
+% 6. HEADER & FOOTER
 % ==========================================
 \usepackage[headsepline=0.4pt, footsepline=0.4pt, plainfootsepline]{scrlayer-scrpage}
 \usepackage{fontawesome5}
 \usepackage{anyfontsize}
 \clearpairofpagestyles
 
-% Attiva i marker dinamici: Capitolo a sinistra (pari), Sezione a destra (dispari)
 \automark[section]{chapter}
 
-% Intestazioni (ohead = outer, ihead = inner)
-\ohead{\headmark} % Nome del capitolo/sezione corrente
-\ihead{\textbf{Security Testing}} % Nome del corso fisso all'interno
+\ohead{\headmark}
+\ihead{\textbf{Security Testing}}
 
-% Piè di pagina
-% L'argomento opzionale [...] definisce lo stile per le pagine dei capitoli (plain)
 \ifoot[A.Y. 2026/2027 -- \textit{Notes by Luca Facchini}]{A.Y. 2026/2027 -- \textit{Notes by Luca Facchini}}
 \ofoot[Page \pagemark]{Page \pagemark}
 
-% Customizzazione linee (entrambe in rosso UniTn per simmetria)
 \addtokomafont{headsepline}{\color{unitnred}}
 \addtokomafont{footsepline}{\color{unitnred}}
 \setlength{\headheight}{24pt}
@@ -72,42 +97,37 @@
   \Ifstr{#1}{chapter}{%
     \parbox[b]{\textwidth}{%
       \raggedright
-      \Ifstr{#2}{}{}{% If there is a chapter number
+      \Ifstr{#2}{}{}{%
         {\fontsize{70}{75}\selectfont\color{unitnred!20}#2}\\[-2ex]
       }%
       \Huge\bfseries\sffamily\color{black}#3\par\vspace{1cm}
     }%
-  }{% For unnumbered chapters (like Preface/Appendix)
+  }{%
     \@hangfrom{#2}{#3}%
   }%
 }
 \makeatother
-% ==========================================
-% MODERN PART HEADINGS
-% ==========================================
+
+% --- MODERN PART HEADINGS ---
 \makeatletter
 \renewcommand*{\partlineswithprefixformat}[3]{%
-  % Draw a full-page red background
   \begin{tikzpicture}[remember picture, overlay]
     \fill[unitnred] (current page.south west) rectangle (current page.north east);
   \end{tikzpicture}%
-  % Push the text down to the middle of the page
   \vspace*{5cm}%
   \begin{center}
-    \Ifstr{#2}{}{}{% If there is a part number (e.g., "Part I")
+    \Ifstr{#2}{}{}{%
       {\fontsize{40}{45}\selectfont\sffamily\bfseries\color{white!50}#2}\par\vspace{1cm}%
     }%
-    % The actual part title
     {\fontsize{55}{65}\selectfont\sffamily\bfseries\color{white}#3}%
   \end{center}
 }
 \makeatother
 
-% Ensure the page numbers and headers disappear on the solid red Part pages
 \renewcommand*{\partpagestyle}{empty}
 
 % ==========================================
-% BOXES, CODE & ALGORITHMS
+% 7. BOXES, CODE & ALGORITHMS
 % ==========================================
 \usepackage{tcolorbox}
 \tcbuselibrary{theorems, breakable, skins}
@@ -116,22 +136,21 @@
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 
-% Stile del Codice
 \lstset{
     backgroundcolor=\color{codebg},
-    basicstyle=\ttfamily\footnotesize,
+    basicstyle=\ttfamily\small,
     keywordstyle=\color{unitnred}\bfseries,
     commentstyle=\color{green!60!black}, 
-    stringstyle=\color{blue},
+    stringstyle=\color{teal},
     breaklines=true,
     frame=single,
     rulecolor=\color{lightgray},
     numbers=left,
     numberstyle=\tiny\color{gray},
-    showstringspaces=false
+    showstringspaces=false,
+    captionpos=b
 }
 
-% Definizione del linguaggio HTTP personalizzato
 \lstdefinelanguage{http}{
   morekeywords={GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, HTTP, HTTPS},
   sensitive=true,
@@ -142,20 +161,8 @@
   ndkeywordstyle=\color{purple}\bfseries,
 }
 
-% Configurazione dello stile generale di listings
-\lstset{
-  backgroundcolor=\color{gray!5},
-  basicstyle=\ttfamily\small,
-  keywordstyle=\color{blue}\bfseries,
-  stringstyle=\color{teal},
-  commentstyle=\color{gray},
-  breaklines=true,
-  captionpos=b
-}
-
-
 % ==========================================
-% LINKS, REFERENCING & GLOSSARIES
+% 8. LINKS, REFERENCING & GLOSSARIES
 % ==========================================
 \usepackage{hyperref}
 \hypersetup{
@@ -168,21 +175,18 @@
     pdfauthor={Luca Facchini},
 }
 
-\usepackage[acronym,toc]{glossaries-extra}
+\usepackage[acronym,toc,nogroupskip]{glossaries-extra}
 \makeglossaries
 
 \makeatletter
-% 1. Silently and GLOBALLY count EACH time ANY link-generating acronym command is used
 \appto\glslinkpostsetkeys{%
     \ifcsundef{acrocount@\glslabel}{%
         \csgdef{acrocount@\glslabel}{1}%
     }{%
-        % \csxdef forces the math to be saved globally, surviving any local groups
         \csxdef{acrocount@\glslabel}{\the\numexpr\csuse{acrocount@\glslabel} + 1\relax}%
     }%
 }
 
-% 2. Use the native glossaries-extra hook to append the count in the printed glossary
 \renewcommand{\glsxtrpostdescacronym}{%
     \ifcsdef{acrocount@\glscurrententrylabel}{%
         \ifnum\csuse{acrocount@\glscurrententrylabel}=1\relax
@@ -195,14 +199,6 @@
 \makeatother
 
 \usepackage{cleveref}
-
-\usepackage{microtype}
-% --- PREMIUM FONTS ---
-\usepackage{newpxtext, newpxmath} % Palatino font for body and math
-\usepackage[scaled=0.95]{inconsolata} % Sleek, modern monospace font for code
-\usepackage[scaled=0.92]{helvet} % Clean sans-serif for headings
-% Set all section headings to use the sans-serif font
-\setkomafont{disposition}{\sffamily\bfseries}
 
 % ==========================================
 % ACRONYMS DEFINITIONS
@@ -254,7 +250,7 @@
 \newacronym{xsrf}{XSRF}{Cross-Site Request Forgery}
 \newacronym{ip}{IP}{Internet Protocol}
 \newacronym{aws}{AWS}{Amazon Web Services}
-\newacronym{dns}{DNS}{Domanin Name Server}
+\newacronym{dns}{DNS}{Domain Name Server}
 \newacronym{dos}{DoS}{Denial of Service}
 \newacronym{json}{JSON}{JavaScript Object Notation}
 \newacronym{ssh}{SSH}{Secure Shell}
@@ -279,6 +275,8 @@
 \newacronym{du}{DU}{Definition-Use}
 \newacronym{mop}{MOP}{Meet Over all Paths}
 \newacronym{mvp}{MVP}{Meet over Valid Paths}
+\newacronym{ast}{AST}{Abstract Syntax Tree}
+\newacronym{dta}{DTA}{Dynamic Tainting Analysis}
 
 % ==========================================
 % TCOLORBOX THEOREMS & DEFINITIONS
@@ -290,7 +288,6 @@
 ]{definition}{Definition}{%
   colback=unitnred!5,colframe=unitnred!80!black,fonttitle=\bfseries, breakable%
 }{def}
-
 
 \newtcbtheorem[number within=chapter,
   crefname={lemma}{lemmas},
@@ -333,44 +330,29 @@
 }
 
 % ==========================================
-% TITLE PAGE INFO
+% DOCUMENT CONTENT
 % ==========================================
 \begin{document}
 \frontmatter
 
-% --- TITLE PAGE ---
 \begin{titlepage}
-    % Full-page background graphics using Ti*k*Z
     \begin{tikzpicture}[remember picture, overlay]
-        % 1. Bold UniTn red vertical bar on the left edge
         \fill[unitnred] (current page.south west) rectangle ([xshift=1.5cm]current page.north west);
-        % 2. Subtle gray geometric accent at the bottom right
         \fill[gray!10] (current page.south east) -- ([yshift=6cm]current page.south east) -- ([xshift=-8cm]current page.south east) -- cycle;
-        
-        % 3. Giant faint security watermark (Requires \usepackage{fontawesome5} in preamble)
         \node[text=gray!10, font=\fontsize{250}{250}\selectfont, anchor=center] at (current page.center) {\faShield*};
     \end{tikzpicture}
     
-    % Push content down and to the right to clear the red bar
     \vspace*{2cm}
     \noindent\hspace{1cm}%
     \begin{minipage}{\dimexpr\textwidth-1cm\relax}
-        
-        % University Logo
         \includegraphics[width=4.5cm]{UniTn.jpg} 
-        
         \vspace{4cm}
-        
-        % Main Title Area
         {\Huge \bfseries \sffamily \color{unitnred} Security Testing\par}
         \vspace{0.5cm}
         {\LARGE \itshape Lecture Notes\par}
         \vspace{0.5cm}
         {\Large A.Y. 2026/2027\par}
-        
         \vfill
-        
-        % Author Info Block
         \begin{flushleft}
             {\Large \textbf{Luca Facchini}}\\[0.2cm]
             \textit{Master's Degree in Computer Science}\\
@@ -378,26 +360,18 @@
             \href{mailto:luca.facchini-1@studenti.unitn.it}{\texttt{luca.facchini-1@studenti.unitn.it}}\\
             \href{mailto:luca@fc-software.it}{\texttt{luca@fc-software.it}}
         \end{flushleft}
-        
         \vspace{1.5cm}
-        
-        % Footer line and date
         \textcolor{gray}{\rule{\linewidth}{0.8pt}}
         \vspace{0.2cm}\\
         {\small \textbf{Last updated:} \today \hfill \textit{University of Trento}}
-        
     \end{minipage}
 \end{titlepage}
 \clearpage
 
 \include{etc/abstract}
-
 \cleardoublepage
 
-% --- TABLE OF CONTENTS ---
-% Color the Chapter entries in the TOC
 \addtokomafont{chapterentry}{\color{unitnred}}
-% Color the Chapter page numbers in the TOC
 \addtokomafont{chapterentrypagenumber}{\color{unitnred}}
 \tableofcontents
 \cleardoublepage
@@ -405,21 +379,18 @@
 \mainmatter
 
 \include{etc/preface}
-
 \cleardoublepage
 
-% ==========================================
-% LECTURES BEGIN
-% ==========================================
 \begingroup
 \renewcommand\thepart{O}
-\part{Introduction on the couse}
+\part{Introduction to the Course}
 \endgroup
 \include{chapters/01-Introduction}
 \include{chapters/02-FirstConcepts}
 \include{chapters/03-SDLC}
 \include{chapters/04-CWE}
 \include{chapters/05-OSWAP}
+
 \part{Vulnerabilities}
 \include{chapters/06-SQL}
 \include{chapters/07-XSS}
@@ -427,27 +398,24 @@
 \include{chapters/09-CommandInjection}
 \include{chapters/10-improperErrorHandling}
 \include{chapters/11-overflowVulnerabilities}
+
 \part{Testing Activity}
 \include{chapters/12-StaticFlowAnalysis}
+
 \backmatter
 \chapter{Appendix}
 
-% Generate automated lists of definitions, concepts
 \tcblistof[\section]{deflist}{List of Definitions}
 \tcblistof[\section]{cptlist}{List of Concepts}
 
 \clearpage
-% Set a nice gap between the two columns
 \setlength{\columnsep}{1cm}
 
-% Span the section title across both columns
 \begin{multicols}{2}[\section{List of Acronyms}]
-    % \raggedright
-    % Disable the default glossary title so it doesn't print twice
     \renewcommand{\glossarysection}[2][]{}
     \printglossary[type=\acronymtype]
 \end{multicols}
 \vfill
-{\footnotesize\textit{Please note that the numer in square braces is the number of times that that acronym is used inside the notes}}
+{\footnotesize\textit{Please note that the number in square brackets indicates how many times the acronym is cited in the text.}}
 
 \end{document}
