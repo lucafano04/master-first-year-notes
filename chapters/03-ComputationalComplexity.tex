@@ -1,7 +1,7 @@
 \chapter{Computational Complexity}
 \label{ch:computational_complexity}
 
-Having established the boundaries of computability—distinguishing what can be solved algorithmically from what is strictly undecidable—we shift our focus to \textbf{computational complexity}. Henceforth, we restrict our study to computable functions and halting Turing Machines (deciders). Our primary concern becomes quantifying the physical resources (namely \textbf{execution time} and \textbf{memory space}) required to solve decidable problems.
+Having established the boundaries of computability---distinguishing what can be solved algorithmically from what is strictly undecidable---we shift our focus to \textbf{computational complexity}. Henceforth, we restrict our study to computable functions and halting Turing Machines (deciders). Our primary concern becomes quantifying the physical resources (namely \textbf{execution time} and \textbf{memory space}) required to solve decidable problems.
 
 \section{Measuring Algorithmic Performance}
 To analyze complexity rigorously, performance must be expressed as a function of input size. We utilize the Turing Machine (\gls{tm}) model because both input size and computational steps can be defined unambiguously without architectural abstraction overhead.
@@ -14,6 +14,28 @@ Crucially, complexity analysis assumes inputs are encoded in a \textbf{reasonabl
 |r_2(n)| = \mathcal{O}(\log_2 n)
 \]
 Conversely, a unary encoding (representing $n$ via $n$ consecutive ones, $1^n$) yields $|r_1(n)| = n$, which is exponentially larger than its binary counterpart ($n = 2^{\log_2 n}$). Unary representation is considered unreasonable because it artificially inflates input length to disguise exponential time algorithms as linear. Under asymptotic analysis, the choice of any positional base $b \ge 2$ changes the input length only by a constant multiplicative factor $\log_b 2$, which is absorbed by Big-$\mathcal{O}$ notation.
+
+\subsection{Impact of Architectural Variations: Multi-Tape Turing Machines}
+The exact time complexity of an algorithm depends on the underlying computational model. A $k$-tape Turing Machine possesses $k$ independent tapes and heads, allowing transitions of the form $R: Q \times \Sigma^k \to \Sigma^k \times Q \times \{L, R, S\}^k$.
+
+\begin{theorem}{Multi-Tape Turing Machine Emulation}{multi-tape-emulation}
+If a $k$-tape Turing machine $\mathcal{M}$ halts in time $T(n)$ on inputs of size $n$, then there exists a 1-tape Turing machine $\mathcal{M}'$ that simulates $\mathcal{M}$ in time $\mathcal{O}(T(n)^2)$.
+\end{theorem}
+
+\begin{proof}
+The 1-tape machine $\mathcal{M}'$ encodes the contents of all $k$ tapes of $\mathcal{M}$ by interleaving their cells on a single tape, separated by track delimiters or using an expanded alphabet $\Sigma' = \Sigma^k \times \{0, 1\}^k$. To store the head positions of the $k$ tapes, $\mathcal{M}'$ uses special marked (or "hatted") symbols $\hat{\sigma} \in \Sigma$.
+
+To emulate a single computation step of $\mathcal{M}$:
+\begin{enumerate}
+    \item $\mathcal{M}'$ scans the tape from the leftmost head marker to the rightmost head marker to locate all $k$ head positions and store the scanned symbols in its finite control.
+    \item Since $\mathcal{M}$ halts in $T(n)$ steps, no head can move further than $T(n)$ cells from the origin. Thus, all $k$ head markers lie within a tape segment of length at most $k \cdot T(n) = \mathcal{O}(T(n))$.
+    \item $\mathcal{M}'$ performs a second pass over this segment to update the $k$ tape symbols and shift the head markers according to the transition rule of $\mathcal{M}$.
+\end{enumerate}
+Scanning and updating a segment of length $\mathcal{O}(T(n))$ takes at most $\mathcal{O}(T(n))$ steps of $\mathcal{M}'$. Summing this over all $T(n)$ steps of $\mathcal{M}$ yields a total execution time bounded by:
+\[
+T_{\mathcal{M}'}(n) = \sum_{t=1}^{T(n)} \mathcal{O}(T(n)) = \mathcal{O}(T(n)^2)
+\]
+\end{proof}
 
 \section{Execution Time and Worst-Case Complexity}
 
@@ -33,11 +55,21 @@ T_{\mathcal{M}}(n) = \max \{ t_{\mathcal{M}}(x) \mid x \in \Sigma^*, \, |x| = n 
 \]
 \end{definition}
 
-In complexity theory, exact step counting is simplified by asymptotic analysis (Big-$\mathcal{O}$ notation). Low-order terms and multiplicative constants are suppressed, isolating the dominant growth rate of $T_{\mathcal{M}}(n)$ as $n \to \infty$.
+\section{Formulating Language Classes: From Computability to Complexity}
 
-\section{Deterministic Time Classes and the Class P}
+Before categorizing problems by resource bounds, we place time classes within the broader hierarchy of formal languages and computability theory.
 
-We group decision problems (languages $L \subseteq \Sigma^*$) into complexity classes based on the worst-case time required to decide them.
+\begin{definition}{Decidable and Enumerable Language Classes}{computability-classes}
+Let $\Sigma$ be a finite alphabet.
+\begin{itemize}
+    \item \textbf{Recursive / Decidable Languages ($\mathcal{R}$):} $L \in \mathcal{R}$ if there exists a total decider $\mathcal{M}$ such that $L(\mathcal{M}) = L$ and $\mathcal{M}(x)$ halts for all $x \in \Sigma^*$.
+    \item \textbf{Recursively Enumerable Languages ($\mathcal{RE}$):} $L \in \mathcal{RE}$ if there exists a recognizer $\mathcal{M}$ such that $x \in L \iff \mathcal{M}(x) = 1$. If $x \notin L$, $\mathcal{M}(x)$ either outputs $0$ or runs forever ($\infty$).
+    \item \textbf{co-Recursively Enumerable Languages ($\text{coRE}$):} $L \in \text{coRE} \iff \overline{L} = (\Sigma^* \setminus L) \in \mathcal{RE}$.
+\end{itemize}
+It holds fundamental that $\mathcal{R} = \mathcal{RE} \cap \text{coRE}$.
+\end{definition}
+
+When restricting our scope to total deciders ($\mathcal{R}$), we refine decidable problems into resource-constrained deterministic time classes.
 
 \begin{definition}{Deterministic Time Class ($\text{DTIME}$)}{dtime-class}
 Let $f : \mathbb{N} \to \mathbb{N}$ be a computable function. The deterministic time complexity class $\text{DTIME}(f(n))$ is the set of all languages decidable by a deterministic Turing Machine within worst-case time bounded by $f(n)$:
@@ -46,58 +78,1031 @@ Let $f : \mathbb{N} \to \mathbb{N}$ be a computable function. The deterministic 
 \]
 \end{definition}
 
-In other words, $L \in \text{DTIME}(f(n))$ implies the existence of a decider $\mathcal{M}$, a constant factor $c > 0$, and an input threshold $n_0 \in \mathbb{N}$ such that for all $x \in \Sigma^*$ with $|x| \ge n_0$, $\mathcal{M}$ decides $x \in L$ in at most $c \cdot f(|x|)$ steps.
-
-\subsection{The Class P (Polynomial Time)}
+\subsection{The Polynomial Time Class \(\mathbb{P}\)}
 Languages decidable in polynomial time represent the theoretical boundary of computationally tractable problems (the Cobham-Edmonds thesis).
 
-\begin{definition}{The Class P}{class-p}
-The complexity class $\text{P}$ is the union of all deterministic polynomial-time complexity classes:
+\begin{definition}{The Class \(\mathbb{P}\)}{class-p}
+The complexity class \(\mathbb{P}\) is the union of all deterministic polynomial-time complexity classes:
 \[
-\text{P} = \bigcup_{k=0}^{\infty} \text{DTIME}(n^k)
+\mathbb{P} = \bigcup_{k=1}^{\infty} \text{DTIME}(n^k)
 \]
 \end{definition}
 
-Equivalently, a language $L \in \text{P}$ if and only if there exists a deterministic decider $\mathcal{M}$ and a polynomial $p(n)$ such that for every string $x \in \Sigma^*$:
+Equivalently, a language $L \in \mathbb{P}$ if and only if there exists a deterministic decider $\mathcal{M}$ and a polynomial $p(n)$ such that for every string $x \in \Sigma^*$:
 \[
 x \in L \iff \mathcal{M}(x) = 1 \quad \text{and} \quad t_{\mathcal{M}}(x) \le p(|x|)
 \]
 
+\subsection{The Exponential Time Class \(\text{EXP}\)}
+Problems outside polynomial bounds often fall into exponential time classes, where runtime grows exponentially with respect to input size.
+
+\begin{definition}{The Class \(\text{EXP}\)}{class-exp}
+The complexity class \(\text{EXP}\) is the union of all deterministic exponential-time complexity classes:
+\[
+\text{EXP} = \bigcup_{k=1}^{\infty} \text{DTIME}\left(2^{n^k}\right)
+\]
+\end{definition}
+
+Because $n^k \le 2^{n^k}$ for all $k \ge 1$ and sufficiently large $n$, we obtain the direct inclusion:
+\[
+\mathbb{P} \subseteq \text{EXP}
+\]
+
+\section{Non-Determinism and the Class \(\mathbb{NP}\)}
+
+To classify problems whose solutions are hard to discover but easy to verify, we introduce Non-deterministic Turing Machines (\gls{tm}s) and certificate verification.
+
+\begin{definition}{Non-Deterministic Time Class ($\text{NTIME}$)}{ntime-class}
+Let $f : \mathbb{N} \to \mathbb{N}$ be a computable function. The class $\text{NTIME}(f(n))$ consists of all languages decided by a non-deterministic Turing Machine $\mathcal{N}$ in time $\mathcal{O}(f(n))$:
+\[
+\text{NTIME}(f(n)) = \{ L \subseteq \Sigma^* \mid \exists \mathcal{N} \text{ s.t. } L(\mathcal{N}) = L \text{ and } T_{\mathcal{N}}(n) = \mathcal{O}(f(n)) \}
+\]
+\end{definition}
+
+\begin{definition}{The Class \(\mathbb{NP}\) and \(\text{coNP}\)}{class-np}
+The class \(\mathbb{NP}\) is the non-deterministic polynomial-time analogue of \(\mathbb{P}\):
+\[
+\mathbb{NP} = \bigcup_{k=1}^{\infty} \text{NTIME}(n^k)
+\]
+Equivalently, $L \in \mathbb{NP}$ if and only if there exists a deterministic polynomial-time verifier machine $\mathcal{V}$ and polynomials $p(n), q(n)$ such that for every $x \in \Sigma^*$:
+\[
+x \in L \iff \exists c \in \Sigma^{q(|x|)} \text{ s.t. } \mathcal{V}(x, c) = 1 \quad \text{and} \quad t_{\mathcal{V}}(x, c) \le p(|x|)
+\]
+where $c$ is called a polynomial certificate (or witness).
+
+The complementary class \(\text{coNP}\) is defined as:
+\[
+\text{coNP} = \{ L \subseteq \Sigma^* \mid \overline{L} \in \mathbb{NP} \}
+\]
+\end{definition}
+
+Similarly, non-deterministic exponential time is captured by $\text{NEXP} = \bigcup_{k=1}^\infty \text{NTIME}(2^{n^k})$.
+
+This completes the foundational inclusion hierarchy:
+\[
+\mathbb{P} \subseteq \mathbb{NP} \subseteq \text{EXP} \subseteq \text{NEXP} \subset \mathcal{R} \subset \mathcal{RE}
+\]
+
 \section{Concrete Examples and Complexity Frontiers}
 
-To illustrate deterministic time bounds, consider the following classic decision problems:
+To illustrate deterministic time bounds, multi-tape speedups, and complexity frontiers, consider the following decision problems:
 
 \subsection{Linear Time: The EVEN Language}
 Consider the language of binary strings of even length:
 \[
 \text{EVEN} = \{ s \in \Sigma^* \mid |s| \pmod 2 = 0 \}
 \]
-A single-tape decider $\mathcal{M}_{\text{EVEN}}$ can determine membership by scanning the input tape from left to right in a single pass while toggling an internal state between even and odd parity, finally halting at the blank symbol. The total number of steps performed is $|s| + 1$. Thus:
+A single-tape decider $\mathcal{M}_{\text{EVEN}}$ determines membership by scanning the input tape from left to right in a single pass while toggling its internal state parity, halting at the blank symbol. The step count is $|s| + 1$:
 \[
-T_{\mathcal{M}_{\text{EVEN}}}(n) = n + 1 = \mathcal{O}(n) \implies \text{EVEN} \in \text{DTIME}(n^1) \subseteq \text{P}
+T_{\mathcal{M}_{\text{EVEN}}}(n) = n + 1 = \mathcal{O}(n) \implies \text{EVEN} \in \text{DTIME}(n) \subseteq \mathbb{P}
 \]
 
-\subsection{Quadratic Time: The PALINDROME Language}
-Consider the language of palindromic strings:
+\subsection{Quadratic vs. Linear Time: The PALINDROME Language}
+Consider palindromic strings:
 \[
 \text{PALINDROME} = \{ s \in \Sigma^* \mid s = s^R \}
 \]
-where $s^R$ denotes the reversal of string $s$. On a single-tape Turing machine $\mathcal{M}_{\text{PAL}}$, deciding membership requires matching outer symbols:
-\begin{enumerate}
-    \item Read and erase the leftmost symbol, remembering it in the finite control.
-    \item Traverse the tape to the rightmost symbol and compare. If they match, erase it.
-    \item Return to the new leftmost symbol and repeat until the tape is empty.
-\end{enumerate}
-For a string of length $n$, the machine traverses approximately $n + (n-2) + (n-4) + \dots + 2$ cells. Summing this progression yields:
-\[
-T_{\mathcal{M}_{\text{PAL}}}(n) = \sum_{i=1}^{n} i = \frac{n(n-1)}{2} = \mathcal{O}(n^2) \implies \text{PALINDROME} \in \text{DTIME}(n^2) \subseteq \text{P}
-\]
+where $s^R$ denotes the reversal of string $s$.
 
-\subsection{Beyond Known Polynomial Bounds: Satisfiability (\glsfmtshort{sat})}
-In contrast to $\text{EVEN}$ and $\text{PALINDROME}$, many practical decision problems lack known polynomial-time deciders on deterministic Turing machines.
+\begin{enumerate}
+    \item \textbf{Single-Tape TM ($\mathcal{O}(n^2)$):} On a single tape, deciding membership requires matching outer symbols by scanning back and forth across the string while erasing matched ends. For length $n$, the machine traverses $n + (n-2) + (n-4) + \dots + 2$ cells:
+    \[
+    T_{\mathcal{M}_{\text{PAL}}^{(1)}}(n) = \sum_{i=1}^{n/2} (n - 2i) = \mathcal{O}(n^2) \implies \text{PALINDROME} \in \text{DTIME}(n^2)
+    \]
+    \item \textbf{2-Tape TM ($\mathcal{O}(n)$):} Using a 2-tape TM $\mathcal{M}_{\text{PAL}}^{(2)}$, the machine copies the input string to tape 2 in $n$ steps, moves head 2 to the end of the string in $n$ steps, and then compares head 1 (moving right) with head 2 (moving left) in $n$ steps. Thus:
+    \[
+    T_{\mathcal{M}_{\text{PAL}}^{(2)}}(n) = 3n = \mathcal{O}(n)
+    \]
+\end{enumerate}
+This demonstrates Theorem~\ref{thm:multi-tape-emulation}: the 2-tape $\mathcal{O}(n)$ algorithm suffers a quadratic slowdown when simulated on a single tape ($\mathcal{O}(n^2)$), but both models remain strictly inside \(\mathbb{P}\).
+
+\subsection{Boolean Satisfiability (\glsfmtshort{sat}) and Exponential Upper Bounds}
 
 \begin{definition}{Boolean Satisfiability Problem (\glsfmtshort{sat})}{sat-def}
-Given a Boolean formula $\phi(x_1, \dots, x_n)$ expressed in \glsxtrfull{cnf}, \textbf{\gls{sat}} is the decision problem of determining whether there exists a truth assignment $\tau : \{x_1, \dots, x_n\} \to \{0, 1\}$ that satisfies $\phi$ (evaluates $\phi$ to \textit{True}).
+Given $n$ Boolean variables $x_1, \dots, x_n$, a literal is a variable $x_i$ or its negation $\neg x_i$. A clause is a disjunction ($\lor$) of literals. A formula $\phi$ is in \glsxtrfull{cnf} if it is a conjunction ($\land$) of clauses:
+\[
+\phi(x_1, \dots, x_n) = \bigwedge_{i=1}^{m} \left( \bigvee_{j=1}^{l_i} g_{ij} \right)
+\]
+\textbf{\gls{sat}} is the decision problem of determining whether there exists a truth assignment $\tau : \{x_1, \dots, x_n\} \to \{0, 1\}$ that evaluates $\phi$ to \textit{True}.
 \end{definition}
 
-A deterministic exhaustive search over all $2^n$ possible truth assignments yields a worst-case time bound of $\mathcal{O}(2^n \cdot |\phi|)$. To date, no deterministic polynomial-time algorithm for \gls{sat} has been discovered ($\text{SAT} \stackrel{?}{\in} \text{P}$), forming the foundation for the study of non-deterministic complexity classes ($\text{NP}$) and computational hardness.
+A deterministic exhaustive search checks all $2^n$ possible truth assignments. Evaluating $\phi$ for a single assignment requires $\mathcal{O}(|\phi|)$ steps. Hence:
+\[
+T_{\text{SAT}}(n) = \mathcal{O}(2^n \cdot |\phi|) \implies \text{SAT} \in \text{DTIME}\left(2^n\right) \subseteq \text{EXP}
+\]
+
+Conversely, if a satisfying assignment $\tau$ is provided as a certificate $c$ of size $n$, a deterministic verifier $\mathcal{V}(\phi, c)$ can check whether $\phi(\tau) = 1$ in polynomial time $\mathcal{O}(|\phi|)$. Therefore:
+\[
+\text{SAT} \in \mathbb{NP}
+\]
+According to the Cook-Levin Theorem, \gls{sat} (and its 3-literal restricted variant 3-\gls{sat}) is \(\mathbb{NP}\)-complete, serving as the central benchmark for non-deterministic polynomial hard problems.
+
+\section{Reductions and Hardness}
+
+\begin{definition}{Polynomial-Time Many-One Reduction}{p-many-one}
+    Given two languages $L, L' \subseteq \Sigma^*$, we say that $L$ is \textbf{polynomial-time many-one reducible} to $L'$ (denoted $L \le_P L'$) if there exists a function $R: \Sigma^* \to \Sigma^*$ such that:
+    \begin{equation}
+        x \in L \iff R(x) \in L'
+    \end{equation}
+    and $R(x)$ is computable in time polynomial in $|x|$.
+\end{definition}
+
+This means $R$ maps instances of $L$ to instances of $L'$, and non-instances of $L$ to non-instances of $L'$, within polynomial time.
+
+\begin{definition}{$k$-CNF}{k-cnf}
+    A Boolean formula in Conjunctive Normal Form (CNF) is in \textbf{$k$-CNF} if every clause contains at most $k$ literals.
+\end{definition}
+
+\begin{definition}{$k$-SAT}{k-sat}
+    For any $k \in \mathbb{N}$, the language \textbf{$k$-SAT} is the set of encodings of all satisfiable $k$-CNF formulas:
+    \begin{equation}
+        k\text{-SAT} = \{ \langle \phi \rangle \mid \phi \text{ is a satisfiable } k\text{-CNF formula} \}
+    \end{equation}
+\end{definition}
+
+\begin{theorem}{$k$-SAT $\le_P$ SAT}{k-sat-red-sat}
+    For any $k \in \mathbb{N}$:
+    \begin{equation}
+        k\text{-SAT} \le_P \text{SAT}
+    \end{equation}
+    \begin{proof}
+        We define the reduction function $R: \Sigma^* \to \Sigma^*$ as follows:
+        \begin{equation}
+            R(x) = 
+            \begin{cases}
+                x & \text{if } x \text{ is a valid encoding of a } k\text{-CNF formula}, \\
+                \phi_{\text{unsat}} & \text{otherwise,}
+            \end{cases}
+        \end{equation}
+        where $\phi_{\text{unsat}} = (y_1 \land \neg y_1)$ is a fixed unsatisfiable CNF formula.
+        
+        Since every $k$-CNF formula is a CNF formula ($k\text{-CNF} \subseteq \text{CNF}$), if $x \in k\text{-SAT}$, then $x$ is a satisfiable CNF formula, so $R(x) = x \in \text{SAT}$. Conversely, if $x \notin k\text{-SAT}$, either $x$ is an unsatisfiable $k$-CNF formula (so $R(x) = x \notin \text{SAT}$) or $x$ is invalid syntax (so $R(x) = \phi_{\text{unsat}} \notin \text{SAT}$). Syntax validation and copying $x$ run in polynomial time relative to $|x|$. Thus, $x \in k\text{-SAT} \iff R(x) \in \text{SAT}$.
+    \end{proof}
+\end{theorem}
+
+Because $k\text{-SAT} \subseteq \text{SAT}$, $k$-SAT is a language restriction of general SAT; a decider for SAT can directly decide $k$-SAT.
+
+\begin{theorem}{SAT $\le_P$ 3-SAT}{sat-red-3sat}
+    \begin{equation}
+        \text{SAT} \le_P 3\text{-SAT}
+    \end{equation}
+    \begin{proof}
+        Let $\phi$ be a CNF formula. We construct a 3-CNF formula $\phi'$ such that $\phi$ is satisfiable if and only if $\phi'$ is satisfiable.
+        
+        If a clause $C_i$ in $\phi$ has $l_i > 3$ literals:
+        \begin{equation}
+            C_i = \bigvee_{j=1}^{l_i} g_{i,j} \label{sat-red-3sat-1}
+        \end{equation}
+        we introduce a fresh auxiliary variable $h_i$ and replace $C_i$ with the conjunction of two clauses:
+        \begin{equation}
+            C_i' = \left( h_i \lor \bigvee_{j=1}^{l_i-2} g_{i,j} \right) \land \left( \neg h_i \lor g_{i,l_i-1} \lor g_{i,l_i} \right) \label{sat-red-3sat-2}
+        \end{equation}
+        The second clause has exactly $3$ literals, while the first clause has $l_i - 1$ literals (reducing the clause length by $1$).
+        
+        \textbf{Equisatisfiability}:
+        \begin{itemize}
+            \item $(\Rightarrow)$ If an assignment satisfies $C_i$, at least one literal $g_{i,j}$ is true. If $g_{i,j}$ is true for some $j \le l_i - 2$, setting $h_i = \text{False}$ satisfies both clauses in \eqref{sat-red-3sat-2}. If $g_{i,j}$ is true for $j \in \{l_i - 1, l_i\}$, setting $h_i = \text{True}$ satisfies both clauses.
+            \item $(\Leftarrow)$ If an assignment satisfies both clauses in \eqref{sat-red-3sat-2}: if $h_i = \text{True}$, $\neg h_i$ is false, forcing $(g_{i,l_i-1} \lor g_{i,l_i})$ to be true. If $h_i = \text{False}$, the first clause forces $\bigvee_{j=1}^{l_i-2} g_{i,j}$ to be true. In either case, at least one literal of $C_i$ must be true, satisfying \eqref{sat-red-3sat-1}.
+        \end{itemize}
+        
+        Clauses with fewer than $3$ literals are padded by repeating literals (e.g., $l_1 \equiv l_1 \lor l_1 \lor l_1$). Applying this clause-splitting step recursively to all clauses with $>3$ literals takes at most $O(|\phi|)$ steps, running in polynomial time. Thus, $\phi \in \text{SAT} \iff R(\phi) \in 3\text{-SAT}$.
+    \end{proof}
+\end{theorem}
+
+It can be shown (not reported now) that 2-SAT\(\in \mathbb{P}\).
+
+\begin{definition}{Independent Set and Clique Problems}{indset-clique-def}
+    \begin{itemize}
+        \item \textbf{Independent Set (\text{INDSET}):} Given an undirected graph $G = (V, E)$ and an integer $k \in \mathbb{N}$, determine whether there exists a vertex subset $S \subseteq V$ with $|S| \ge k$ such that no two vertices in $S$ are adjacent ($E \cap (S \times S) = \emptyset$).
+        \item \textbf{Clique (\text{CLIQUE}):} Given an undirected graph $G = (V, E)$ and an integer $k \in \mathbb{N}$, determine whether there exists a vertex subset $S \subseteq V$ with $|S| \ge k$ such that every pair of distinct vertices in $S$ is adjacent.
+    \end{itemize}
+\end{definition}
+
+The two problems are structurally dual: \text{INDSET} requires a subset of vertices with no internal edges, while \text{CLIQUE} requires a subset with all possible internal edges.
+
+\begin{theorem}{Equivalence of INDSET and CLIQUE}{indset-clique-equivalence}
+    \begin{equation}
+        \text{CLIQUE} \le_P \text{INDSET} \quad \text{and} \quad \text{INDSET} \le_P \text{CLIQUE}
+    \end{equation}
+    \begin{proof}
+        Let $(G, k)$ be an instance of \text{CLIQUE} with $G = (V, E)$. We construct the complement graph $\overline{G} = (V, \overline{E})$, where:
+        \[
+        \overline{E} = \{ (u, v) \mid u, v \in V, \, u \neq v, \, (u, v) \notin E \}
+        \]
+        Computing $\overline{E}$ corresponds to negating the off-diagonal elements of the adjacency matrix of $G$, which takes $\mathcal{O}(|V|^2)$ time (linear in the size of the adjacency matrix representation).
+
+        A subset $S \subseteq V$ of size $|S| \ge k$ is a clique in $G$ if and only if every distinct pair $u, v \in S$ satisfies $(u, v) \in E$. By construction of $\overline{G}$, this holds if and only if no pair $u, v \in S$ satisfies $(u, v) \in \overline{E}$, which is the precise condition for $S$ to be an independent set in $\overline{G}$.
+
+        Therefore, $(G, k) \in \text{CLIQUE} \iff (\overline{G}, k) \in \text{INDSET}$, establishing $\text{CLIQUE} \le_P \text{INDSET}$. By symmetry ($\overline{\overline{G}} = G$), the exact same reduction maps an \text{INDSET} instance $(G, k)$ to an equivalent \text{CLIQUE} instance $(\overline{G}, k)$, proving $\text{INDSET} \le_P \text{CLIQUE}$.
+    \end{proof}
+\end{theorem}
+
+\begin{theorem}{Reducing 3-SAT to INDSET}{3sat-red-indset}
+    \begin{equation}
+        3\text{-SAT} \le_P \text{INDSET}
+    \end{equation}
+    \begin{proof}
+        Let $\phi$ be a 3-CNF formula consisting of $m$ clauses $C_1, C_2, \dots, C_m$, where each clause $C_i = (l_{i,1} \lor l_{i,2} \lor l_{i,3})$. We construct an instance of the Independent Set problem $(G, k)$ as follows:
+
+        \textbf{Construction of $(G, k)$}:
+        \begin{enumerate}
+            \item Set the target independent set size to $k = m$.
+            \item For each clause $C_i$, create a cluster (triangle) of 3 vertices labeled with the clause's literals: $v_{i,1}, v_{i,2}, v_{i,3}$ corresponding to $l_{i,1}, l_{i,2}, l_{i,3}$. Add edges between all 3 vertices within the same clause cluster:
+            \[
+            E_{\text{clause}} = \{ (v_{i,a}, v_{i,b}) \mid 1 \le i \le m, \, 1 \le a < b \le 3 \}
+            \]
+            This yields a graph with $3m$ vertices organized into $m$ disjoint triangles.
+            \item Add conflict edges between vertices in different clause clusters whenever their labels represent complementary literals (e.g., connect every vertex labeled $x$ to every vertex labeled $\neg x$):
+            \[
+            E_{\text{conflict}} = \{ (v_{i,a}, v_{j,b}) \mid i \neq j \text{ and } l_{i,a} = \neg l_{j,b} \}
+            \]
+        \end{enumerate}
+
+        \textbf{Correctness ($\phi \in 3\text{-SAT} \iff (G, k) \in \text{INDSET}$)}:
+        \begin{itemize}
+            \item $(\Rightarrow)$ Suppose $\phi$ is satisfiable under a truth assignment $\tau$. Then in every clause $C_i$, at least one literal $l_{i,a_i}$ evaluates to \textit{True}. For each clause $i \in \{1, \dots, m\}$, select the corresponding vertex $v_{i,a_i}$ to form a set $S \subseteq V$ of size $|S| = m = k$. 
+            
+            Because $S$ picks exactly one vertex from each triangle, no two vertices in $S$ share an intra-clause edge in $E_{\text{clause}}$. Furthermore, since all literals corresponding to vertices in $S$ are true under $\tau$, $S$ cannot contain two vertices labeled with complementary literals ($x$ and $\neg x$). Thus, no edges from $E_{\text{conflict}}$ exist between any pair of vertices in $S$. Therefore, $S$ is an independent set of size $k = m$ in $G$.
+
+            \item $(\Leftarrow)$ Suppose $G$ contains an independent set $S$ of size $|S| \ge k = m$. Because $G$ contains $m$ disjoint triangles, $S$ can contain at most one vertex from each triangle. Since $|S| \ge m$, $S$ must contain \textit{exactly} one vertex from each of the $m$ clause triangles.
+            
+            Since $S$ is an independent set, no two vertices in $S$ are connected by a conflict edge in $E_{\text{conflict}}$. Consequently, $S$ does not contain both a variable $x$ and its negation $\neg x$. We can thus construct a consistent truth assignment $\tau$ by setting $\tau(x) = \text{True}$ if a vertex labeled $x$ is in $S$, $\tau(x) = \text{False}$ if a vertex labeled $\neg x$ is in $S$, and assigning unchosen variables arbitrarily. Under $\tau$, at least one literal in every clause $C_i$ evaluates to \textit{True}, satisfying $\phi$.
+        \end{itemize}
+
+        \textbf{Complexity}: Constructing $G$ involves creating $3m$ vertices and at most $\binom{3m}{2} = \mathcal{O}(m^2)$ edges, which takes time polynomial in $|\phi|$. Thus, $3\text{-SAT} \le_P \text{INDSET}$.
+    \end{proof}
+\end{theorem}
+
+\begin{definition}{Integer Linear Programming (ILP)}{ilp-def}
+    Given an $m \times n$ coefficient matrix $A \in \mathbb{Z}^{m \times n}$ and a bound vector $b \in \mathbb{Z}^m$, the \textbf{Integer Linear Programming (ILP)} decision problem asks whether there exists a vector of integer variables $x = (x_1, x_2, \dots, x_n)^T \in \mathbb{Z}^n$ satisfying the system of $m$ linear inequalities:
+    \begin{equation}
+        A x \le b \iff 
+        \begin{cases}
+            a_{11} x_1 + a_{12} x_2 + \dots + a_{1n} x_n \le b_1 \\
+            a_{21} x_1 + a_{22} x_2 + \dots + a_{2n} x_n \le b_2 \\
+            \vdots \\
+            a_{m1} x_1 + a_{m2} x_2 + \dots + a_{mn} x_n \le b_m
+        \end{cases}
+    \end{equation}
+\end{definition}
+
+$\text{ILP} \in \mathbb{NP}$ because an integer solution vector $x \in \mathbb{Z}^n$ can be verified in polynomial time by evaluating $m$ linear combinations using basic integer arithmetic (multiplications and additions).
+
+To prove that ILP is $\mathbb{NP}$-hard, we demonstrate a polynomial-time reduction from general SAT.
+
+\begin{theorem}{Reducing SAT to ILP}{sat-red-ilp}
+    \begin{equation}
+        \text{SAT} \le_P \text{ILP}
+    \end{equation}
+    \begin{proof}
+        Let $\phi$ be a CNF formula over $n$ Boolean variables $x_1, x_2, \dots, x_n$ consisting of $m$ clauses $C_1, C_2, \dots, C_m$. We construct an equivalent system of integer linear inequalities $A y \le b$ over integer variables $y_1, y_2, \dots, y_n \in \mathbb{Z}$ as follows:
+
+        \textbf{1. Variable Domain Constraints}:
+        To enforce that each integer variable $y_j$ takes binary values $y_j \in \{0, 1\}$ (where $1$ corresponds to \textit{True} and $0$ to \textit{False}), we add two inequalities for every variable $j \in \{1, \dots, n\}$:
+        \begin{align}
+            y_j &\le 1 \label{eq:ilp-var-upper} \\
+            -y_j &\le 0 \quad (\iff y_j \ge 0) \label{eq:ilp-var-lower}
+        \end{align}
+
+        \textbf{2. Literal Translation}:
+        We define the algebraic translation of a literal $l$ under variable assignment $y_j$ as:
+        \begin{equation}
+            \text{trans}(l) = 
+            \begin{cases}
+                y_j & \text{if } l = x_j, \\
+                1 - y_j & \text{if } l = \neg x_j.
+            \end{cases}
+        \end{equation}
+
+        \textbf{3. Clause Constraints}:
+        A clause $C_i = l_{i,1} \lor l_{i,2} \lor \dots \lor l_{i,k_i}$ is satisfied if and only if at least one of its constituent literals evaluates to \textit{True} (i.e., its numerical sum is $\ge 1$):
+        \begin{equation}
+            \sum_{p=1}^{k_i} \text{trans}(l_{i,p}) \ge 1
+        \end{equation}
+        Converting this to canonical $\le$ form yields one linear inequality per clause $C_i$:
+        \begin{equation}
+            -\sum_{p=1}^{k_i} \text{trans}(l_{i,p}) \le -1 \label{eq:ilp-clause}
+        \end{equation}
+
+        \textbf{Correctness ($\phi \in \text{SAT} \iff \text{ILP system } Ay \le b \text{ has an integer solution}$)}:
+        \begin{itemize}
+            \item $(\Rightarrow)$ If $\phi$ is satisfiable under truth assignment $\tau : \{x_1, \dots, x_n\} \to \{0, 1\}$, set $y_j = 1$ if $\tau(x_j) = \text{True}$ and $y_j = 0$ if $\tau(x_j) = \text{False}$. Constraints \eqref{eq:ilp-var-upper} and \eqref{eq:ilp-var-lower} hold by construction. Since $\tau$ satisfies every clause $C_i$, at least one literal $l_{i,p}$ in $C_i$ evaluates to $1$, making $\sum_{p=1}^{k_i} \text{trans}(l_{i,p}) \ge 1$, which satisfies inequality \eqref{eq:ilp-clause}. Thus $y \in \{0,1\}^n$ is a valid integer solution.
+
+            \item $(\Leftarrow)$ Suppose there exists an integer vector $y \in \mathbb{Z}^n$ satisfying $Ay \le b$. Constraints \eqref{eq:ilp-var-upper} and \eqref{eq:ilp-var-lower} force $y_j \in \{0, 1\}$ for all $j$. Define truth assignment $\tau(x_j) = \text{True} \iff y_j = 1$. For each clause $C_i$, inequality \eqref{eq:ilp-clause} guarantees that $\sum_{p=1}^{k_i} \text{trans}(l_{i,p}) \ge 1$, implying at least one literal $l_{i,p}$ evaluates to $1$ under $\tau$. Hence, $\tau$ satisfies $\phi$.
+        \end{itemize}
+
+        \textbf{Complexity}:
+        The reduction creates $n$ integer variables and $2n + m$ linear inequalities with integer coefficients in $\{-1, 0, 1\}$. The reduction runs in $O(|\phi|)$ time, establishing $\text{SAT} \le_P \text{ILP}$.
+    \end{proof}
+\end{theorem}
+
+\section{\texorpdfstring{\(\mathbb{NP}\)-hard and \(\mathbb{NP}\)-complete Languages}{NP-hard and NP-complete Languages}}
+\label{sec:np_hard_np_complete}
+
+\begin{definition}{\(\mathbb{NP}\)-hard}{np-hard}
+    A language $L \subseteq \Sigma^*$ is defined as \textbf{\(\mathbb{NP}\)-hard} if for every language $L' \in \mathbb{NP}$ we have that $L' \le_P L$.
+\end{definition}
+
+In this section, we establish that \(\mathbb{NP}\)-hard languages exist and are in fact common. By \Cref{def:np-hard}, an \(\mathbb{NP}\)-hard language is at least as hard (in the sense of polynomial-time reductions) as every language in \(\mathbb{NP}\). Consequently, if we were able to decide any \(\mathbb{NP}\)-hard language in polynomial time, then every problem in \(\mathbb{NP}\) would be solvable in polynomial time as well, yielding \(\mathbb{P} = \mathbb{NP}\). Furthermore, the structure of \(\mathbb{NP}\) allows us to isolate a subset of the hardest languages residing \emph{within} \(\mathbb{NP}\) itself; these are called \(\mathbb{NP}\)-complete languages.
+
+\begin{definition}{\(\mathbb{NP}\)-complete}{np-complete}
+    A language $L \subseteq \Sigma^*$ is defined as \textbf{\(\mathbb{NP}\)-complete} if it satisfies both of the following conditions:
+    \begin{enumerate}
+        \item $L \in \mathbb{NP}$, and
+        \item $L$ is \(\mathbb{NP}\)-hard (i.e., $L' \le_P L$ for every $L' \in \mathbb{NP}$).
+    \end{enumerate}
+\end{definition}
+
+Our primary goal is to establish the foundational result of complexity theory (the **Cook--Levin Theorem**): all languages in \(\mathbb{NP}\) can be polynomially reduced to $3\text{-SAT}$, making $3\text{-SAT}$ \(\mathbb{NP}\)-complete. To prove this, we proceed in four stages:
+\begin{enumerate}
+    \item Introduce logic gates and combinational Boolean circuits as a compact representation of Boolean dependencies.
+    \item Show how any combinational Boolean circuit can be transformed into an equisatisfiable $3$-CNF formula in polynomial time via the **Tseytin transformation**.
+    \item Express the single-step transition function of a Non-Deterministic Turing Machine (\gls{tm}) as a Boolean circuit.
+    \item Unroll a full polynomial-time computation of a non-deterministic \gls{tm} into a composite Boolean circuit, reducing input acceptance to the satisfiability of a $3$-CNF formula in polynomial time.
+\end{enumerate}
+
+\subsection{Boolean Circuits and 3-CNF Formulas: The Tseytin Transformation}
+\label{subsec:tseytin_transformation}
+
+Suppose we are given an arbitrary Boolean formula built from conjunction ($\land$), disjunction ($\lor$), and negation ($\neg$) operators, and we wish to convert it into an equivalent \gls{cnf} formula. While Boolean algebra identities guarantee that such a conversion always exists, direct syntactic manipulation can produce an exponentially larger formula.
+
+Consider a worst-case $k$-DNF formula (a Disjunctive Normal Form formula with $k$ literals per conjunctive term) over $n$ variables consisting of $m$ clauses:
+\begin{align}
+    f(x_1, \dots, x_n) &= \bigvee_{i=1}^{m} \bigwedge_{j=1}^{k} t_{ij} \nonumber \\
+    &= (t_{11} \land t_{12} \land \dots \land t_{1k}) \lor (t_{21} \land t_{22} \land \dots \land t_{2k}) \lor \dots \lor (t_{m1} \land t_{m2} \land \dots \land t_{mk}).
+\end{align}
+Converting $f$ directly into \gls{cnf} requires repeatedly distributing disjunction over conjunction. This forms the conjunction of every disjunctive clause obtained by selecting one literal $t_{j, i_j}$ from each of the $m$ terms:
+\begin{align}
+    f(x_1, \dots, x_n) &= \bigwedge_{i_1=1}^{k} \bigwedge_{i_2=1}^{k} \dots \bigwedge_{i_m=1}^{k} \left( \bigvee_{j=1}^{m} t_{j, i_j} \right) \nonumber \\
+    &= (t_{11} \lor t_{21} \lor \dots \lor t_{m1}) \land (t_{12} \lor t_{21} \lor \dots \lor t_{m1}) \land \dots \land (t_{1k} \lor t_{2k} \lor \dots \lor t_{mk}).
+\end{align}
+Although this \gls{cnf} formula is logically equivalent to $f$ and still uses $n$ variables, it contains $m$ literals per clause and $k^m$ clauses—an exponential blowup in $m$, whereas polynomial-time reductions permit at most a polynomial increase in formula size.
+
+An equivalent and much more compact way to represent how outputs depend on inputs is a Boolean circuit, where logical connectives are modeled as hardware logic gates.
+
+\begin{definition}{Combinational Boolean Circuit}{boolean-circuit}
+    A \textbf{combinational Boolean circuit} $\mathcal{C}$ consists of $n$ input wires $x_1, x_2, \dots, x_n$, a finite sequence of $l$ logic gates $G_1, G_2, \dots, G_l$ (implementing $\neg$, $\land$, and $\lor$), and $m$ designated output wires $y_1, y_2, \dots, y_m$. The circuit is acyclic (contains no feedback loops): gates are ordered so that every gate $G_i$ receives inputs solely from circuit inputs $x_1, \dots, x_n$ or from preceding gates $G_j$ with $j < i$.
+\end{definition}
+
+\Cref{fig:tseytin_gates} illustrates the three fundamental logic gates ($\text{NOT}$, $\text{AND}$, and $\text{OR}$), their truth tables, and the derivations of their Tseytin transformations—the $3$-CNF formulas satisfied by all and only those truth assignments consistent with each gate's input--output behavior.
+
+\begin{figure}[htbp]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{|c|c|l|}
+\hline
+\textbf{Gate} & \textbf{Truth Table} & \textbf{Tseytin Transformation ($3$-CNF Derivation)} \\ \hline
+% --- NOT GATE ---
+\begin{minipage}{2.4cm}
+\centering
+\vspace{4pt}
+\begin{tikzpicture}[scale=0.9, font=\small]
+    \draw (0,0) -- (0.5,0);
+    \node[left] at (0,0) {$A$};
+    \draw[thick, fill=blue!5] (0.5,-0.3) -- (0.5,0.3) -- (1.05,0) -- cycle;
+    \draw[thick, fill=white] (1.13,0) circle (0.08);
+    \draw (1.21,0) -- (1.7,0);
+    \node[right] at (1.7,0) {$Y$};
+\end{tikzpicture}
+\vspace{4pt}
+\end{minipage}
+&
+\begin{minipage}{2.2cm}
+\centering
+\small
+\begin{tabular}{cc}
+$A$ & $Y$ \\ \hline
+$0$ & $1$ \\
+$1$ & $0$
+\end{tabular}
+\end{minipage}
+&
+\begin{minipage}{9.2cm}
+\vspace{4pt}
+$\begin{aligned}
+Y \iff \neg A &\equiv (Y \Rightarrow \neg A) \land (\neg A \Rightarrow Y) \\
+              &\equiv (\neg Y \lor \neg A) \land (Y \lor A)
+\end{aligned}$
+\vspace{4pt}
+\end{minipage}
+\\ \hline
+% --- AND GATE ---
+\begin{minipage}{2.4cm}
+\centering
+\vspace{4pt}
+\begin{tikzpicture}[scale=0.9, font=\small]
+    \draw (0,0.18) -- (0.5,0.18);
+    \draw (0,-0.18) -- (0.5,-0.18);
+    \node[left] at (0,0.18) {$A$};
+    \node[left] at (0,-0.18) {$B$};
+    \draw[thick, fill=blue!5] (0.5,-0.35) -- (0.8,-0.35) arc (-90:90:0.35) -- (0.5,0.35) -- cycle;
+    \draw (1.15,0) -- (1.7,0);
+    \node[right] at (1.7,0) {$Y$};
+\end{tikzpicture}
+\vspace{4pt}
+\end{minipage}
+&
+\begin{minipage}{2.2cm}
+\centering
+\small
+\begin{tabular}{ccc}
+$A$ & $B$ & $Y$ \\ \hline
+$0$ & $0$ & $0$ \\
+$0$ & $1$ & $0$ \\
+$1$ & $0$ & $0$ \\
+$1$ & $1$ & $1$
+\end{tabular}
+\end{minipage}
+&
+\begin{minipage}{9.2cm}
+\vspace{4pt}
+$\begin{aligned}
+Y \iff (A \land B) &\equiv \bigl(Y \Rightarrow (A \land B)\bigr) \land \bigl((A \land B) \Rightarrow Y\bigr) \\
+                   &\equiv \bigl(\neg Y \lor (A \land B)\bigr) \land \bigl(Y \lor \neg(A \land B)\bigr) \\
+                   &\equiv (\neg Y \lor A) \land (\neg Y \lor B) \land (Y \lor \neg A \lor \neg B)
+\end{aligned}$
+\vspace{4pt}
+\end{minipage}
+\\ \hline
+% --- OR GATE ---
+\begin{minipage}{2.4cm}
+\centering
+\vspace{4pt}
+\begin{tikzpicture}[scale=0.9, font=\small]
+    \draw (0,0.18) -- (0.56,0.18);
+    \draw (0,-0.18) -- (0.56,-0.18);
+    \node[left] at (0,0.18) {$A$};
+    \node[left] at (0,-0.18) {$B$};
+    \draw[thick, fill=blue!5] (0.48,-0.35) .. controls (0.62,-0.12) and (0.62,0.12) .. (0.48,0.35)
+        .. controls (0.8,0.35) and (1.05,0.18) .. (1.18,0)
+        .. controls (1.05,-0.18) and (0.8,-0.35) .. (0.48,-0.35) -- cycle;
+    \draw (1.18,0) -- (1.7,0);
+    \node[right] at (1.7,0) {$Y$};
+\end{tikzpicture}
+\vspace{4pt}
+\end{minipage}
+&
+\begin{minipage}{2.2cm}
+\centering
+\small
+\begin{tabular}{ccc}
+$A$ & $B$ & $Y$ \\ \hline
+$0$ & $0$ & $0$ \\
+$0$ & $1$ & $1$ \\
+$1$ & $0$ & $1$ \\
+$1$ & $1$ & $1$
+\end{tabular}
+\end{minipage}
+&
+\begin{minipage}{9.2cm}
+\vspace{4pt}
+$\begin{aligned}
+Y \iff (A \lor B) &\equiv \bigl(Y \Rightarrow (A \lor B)\bigr) \land \bigl((A \lor B) \Rightarrow Y\bigr) \\
+                  &\equiv \bigl(\neg Y \lor (A \lor B)\bigr) \land \bigl(Y \lor (\neg A \land \neg B)\bigr) \\
+                  &\equiv (\neg Y \lor A \lor B) \land (Y \lor \neg A) \land (Y \lor \neg B)
+\end{aligned}$
+\vspace{4pt}
+\end{minipage}
+\\ \hline
+\end{tabular}
+\caption{A $\text{NOT}$ gate (top), an $\text{AND}$ gate (middle), and an $\text{OR}$ gate (bottom), together with their truth tables and derivations of their Tseytin transformations into $3$-CNF formulas.}
+\label{fig:tseytin_gates}
+\end{figure}
+
+Notice that every gate's Tseytin formula is already in $3$-CNF and comprises at most $3$ clauses. This enables a general polynomial-time translation from any combinational circuit into a $3$-CNF formula.
+
+\begin{definition}{Tseytin Transformation}{tseytin-transformation}
+    Given a combinational Boolean circuit $\mathcal{C}$ with inputs $x_1, \dots, x_n$, outputs $y_1, \dots, y_m$, and gates $G_1, \dots, G_l$, the \textbf{Tseytin transformation} constructs a $3$-CNF formula $\Phi_{\mathcal{C}}$ via two steps:
+    \begin{enumerate}
+        \item \textbf{Wire Labeling:} Label every wire connected to a primary input $x_i$ or primary output $y_j$ with its corresponding variable. For every remaining internal wire driven by the output of gate $G_i$, assign a fresh ancillary variable $g_i$.
+        \item \textbf{Clause Conjunction:} For each gate $G_1, \dots, G_l$, instantiate its $3$-CNF gate constraint from \Cref{fig:tseytin_gates} by substituting the assigned wire labels for placeholders $A$, $B$, and $Y$, and form the conjunction $\Phi_{\mathcal{C}}$ of all resulting clauses.
+    \end{enumerate}
+\end{definition}
+
+\Cref{fig:tseytin_circuit_example} illustrates this transformation on a circuit with two inputs ($x_1, x_2$), two outputs ($y_1, y_2$), and two internal gates ($g_1, g_2$). The resulting $3$-CNF formula $\Phi_{\mathcal{C}}$ captures the exact functional dependency across every wire in the circuit.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.95, >=stealth, font=\small]
+    % Inputs
+    \node[left] (x1) at (0, 1.4) {$x_1$};
+    \node[left] (x2) at (0, 0.2) {$x_2$};
+
+    % NOT gate g1 (input x2)
+    \draw (0, 0.2) -- (1.0, 0.2);
+    \draw[thick, fill=blue!5] (1.0, -0.08) -- (1.0, 0.48) -- (1.5, 0.2) -- cycle;
+    \draw[thick, fill=white] (1.57, 0.2) circle (0.07);
+    \draw (1.64, 0.2) -- (2.5, 0.2) node[midway, above, font=\scriptsize] {$g_1$};
+
+    % Branch point on g1 wire
+    \fill (2.1, 0.2) circle (1.5pt);
+    \draw (2.1, 0.2) |- (2.8, 1.05); % to AND gate
+    \draw (2.1, 0.2) |- (4.8, 0.05); % to OR gate
+
+    % AND gate g2 (inputs x1 and g1)
+    \draw (0, 1.4) -- (2.8, 1.4);
+    \draw[thick, fill=blue!5] (2.8, 0.9) -- (3.1, 0.9) arc (-90:90:0.33) -- (2.8, 1.56) -- cycle;
+    \draw (3.43, 1.23) -- (4.3, 1.23) node[midway, above, font=\scriptsize] {$g_2$};
+
+    % Branch point on g2 wire
+    \fill (3.9, 1.23) circle (1.5pt);
+    \draw (3.9, 1.23) |- (4.8, 1.55); % to NOT gate y1
+    \draw (3.9, 1.23) |- (4.8, 0.38); % to OR gate y2
+
+    % NOT gate y1
+    \draw[thick, fill=blue!5] (4.8, 1.27) -- (4.8, 1.83) -- (5.3, 1.55) -- cycle;
+    \draw[thick, fill=white] (5.37, 1.55) circle (0.07);
+    \draw (5.44, 1.55) -- (6.1, 1.55) node[right] {$y_1$};
+
+    % OR gate y2
+    \draw[thick, fill=blue!5] (4.74, -0.12) .. controls (4.88, 0.1) and (4.88, 0.33) .. (4.74, 0.55)
+        .. controls (5.05, 0.55) and (5.3, 0.38) .. (5.42, 0.215)
+        .. controls (5.3, 0.05) and (5.05, -0.12) .. (4.74, -0.12) -- cycle;
+    \draw (5.42, 0.215) -- (6.1, 0.215) node[right] {$y_2$};
+
+    % Resulting 3-CNF Formula on the right
+    \node[right, align=left, font=\small] at (7.0, 0.8) {%
+        $\begin{aligned}
+            \Phi_{\mathcal{C}} =\;& (x_2 \lor g_1) \land (\neg x_2 \lor \neg g_1) \\
+            &\land (\neg g_2 \lor x_1) \land (\neg g_2 \lor g_1) \land (g_2 \lor \neg x_1 \lor \neg g_1) \\
+            &\land (y_1 \lor g_2) \land (\neg y_1 \lor \neg g_2) \\
+            &\land (\neg y_2 \lor g_1 \lor g_2) \land (y_2 \lor \neg g_1) \land (y_2 \lor \neg g_2)
+        \end{aligned}$
+    };
+\end{tikzpicture}
+\caption{A combinational Boolean circuit (left) and its equivalent Tseytin $3$-CNF representation $\Phi_{\mathcal{C}}$ (right), satisfied by precisely the truth assignments compatible with all logic gates.}
+\label{fig:tseytin_circuit_example}
+\end{figure}
+
+By substituting fixed truth assignments into $\Phi_{\mathcal{C}}$, behavioral queries about the circuit reduce directly to instances of $3\text{-SAT}$.
+
+\begin{example}{Querying Circuit Behavior via 3-SAT}{tseytin-circuit-queries}
+    Consider the circuit and formula $\Phi_{\mathcal{C}}$ from \Cref{fig:tseytin_circuit_example}:
+    \begin{enumerate}
+        \item \textbf{Unsatisfiable Output Query ($y_1 = y_2 = 0$):} Is there a truth assignment to inputs $(x_1, x_2)$ such that both outputs equal $0$? Substituting $y_1 = y_2 = 0$ (and $\neg y_1 = \neg y_2 = 1$) into $\Phi_{\mathcal{C}}$ simplifies the formula to:
+        \[
+            (x_2 \lor g_1) \land (\neg x_2 \lor \neg g_1) \land (\neg g_2 \lor x_1) \land (\neg g_2 \lor g_1) \land (g_2 \lor \neg x_1 \lor \neg g_1) \land (g_2) \land (\neg g_1) \land (\neg g_2).
+        \]
+        Because this formula contains the contradictory unit clauses $(g_2) \land (\neg g_2)$, it is unsatisfiable; no such input assignment exists.
+
+        \item \textbf{Satisfiable Reachability Query ($x_1 = 1, \, y_2 = 1$):} Given $x_1 = 1$, can we assign $x_2$ to obtain $y_2 = 1$? Substituting $x_1 = y_2 = 1$ ($\neg x_1 = \neg y_2 = 0$) into $\Phi_{\mathcal{C}}$ yields:
+        \[
+            (x_2 \lor g_1) \land (\neg x_2 \lor \neg g_1) \land (\neg g_2 \lor g_1) \land (g_2 \lor \neg g_1) \land (y_1 \lor g_2) \land (\neg y_1 \lor \neg g_2) \land (g_1 \lor g_2).
+        \]
+        This formula is satisfied by the assignment $x_2 = 0, \, y_1 = 0, \, g_1 = 1, \, g_2 = 1$. Thus, setting $x_2 = 0$ achieves $y_2 = 1$.
+    \end{enumerate}
+    Notice the fundamental asymmetry illustrated above: in the second query, we can verify satisfiability in polynomial time using the satisfying assignment as a certificate, whereas certifying the unsatisfiability of an arbitrary \gls{cnf} formula in the first query has no known polynomial-length witness (reflecting the distinction between \(\mathbb{NP}\) and \(\text{coNP}\)).
+\end{example}
+
+\begin{observation}{Size and Time Complexity of the Tseytin Transformation}{tseytin-complexity}
+    For a Boolean circuit containing $l$ gates, the Tseytin transformation introduces at most $1$ ancillary variable and at most $3$ clauses (each of width at most $3$) per gate. Consequently, the resulting $3$-CNF formula has size $\mathcal{O}(l)$—linear in the size of the circuit—and can be constructed in polynomial time.
+\end{observation}
+
+\subsection{Using Boolean Circuits to Express Turing Machine Computations}
+\label{subsec:tm_as_boolean_circuits}
+
+Because any Boolean circuit can be translated into a $3$-CNF formula of linear size, the next step is to encode the transition logic and execution history of a Turing Machine as a Boolean circuit.
+
+Consider a simple Turing Machine with tape alphabet $\Sigma = \{0, 1\}$, two active states $\{s_1, s_2\}$, and a halting state $\text{HALT}$, governed by the transition table in \Cref{tab:tm_circuit_transitions}.
+
+\begin{table}[htbp]
+\centering
+\caption{Transition Table for a Sample Two-State Turing Machine}
+\label{tab:tm_circuit_transitions}
+\small
+\begin{tabular}{|c|c|c|}
+\hline
+\textbf{State $\backslash$ Symbol} & \textbf{$0$} & \textbf{$1$} \\ \hline
+\textbf{$s_1$} & $(1, \, s_1, \, \rightarrow)$ & $(1, \, s_2, \, \leftarrow)$ \\ \hline
+\textbf{$s_2$} & $(0, \, s_1, \, \leftarrow)$ & $(0, \, \text{HALT}, \, \rightarrow)$ \\ \hline
+\end{tabular}
+\end{table}
+
+We can construct a combinational Boolean circuit $\mathcal{C}_{\delta}$ that maps the machine's current scanned symbol and current state to the new tape symbol, next state, and head movement direction using the following binary encoding:
+\begin{itemize}
+    \item \textbf{Circuit Inputs ($x_1, x_2$):}
+    \begin{itemize}
+        \item $x_1 \in \{0, 1\}$ directly represents the current scanned tape symbol.
+        \item $x_2 \in \{0, 1\}$ encodes the current state via $0 \mapsto s_1$ and $1 \mapsto s_2$.
+    \end{itemize}
+    \item \textbf{Circuit Outputs ($y_1, y_2, y_3, y_4$):}
+    \begin{itemize}
+        \item $y_1 \in \{0, 1\}$ represents the new symbol written onto the tape.
+        \item $(y_2, y_3) \in \{0, 1\}^2$ encodes the next state using two bits (to accommodate $\text{HALT}$):
+        \[
+            00 \mapsto s_1, \qquad 10 \mapsto s_2, \qquad 01 \mapsto \text{HALT},
+        \]
+        with the combination $y_2 = y_3 = 1$ left unused.
+        \item $y_4 \in \{0, 1\}$ encodes the head movement direction via $0 \mapsto \leftarrow$ and $1 \mapsto \rightarrow$.
+    \end{itemize}
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=stealth, font=\small]
+    % Input wires
+    \draw[thick] (0, 0.45) -- (1.4, 0.45);
+    \node[left] at (0, 0.45) {$x_1$ (symbol)};
+    \draw[thick] (0, -0.45) -- (1.4, -0.45);
+    \node[left] at (0, -0.45) {$x_2$ (state)};
+
+    % Circuit box
+    \draw[thick, rounded corners=4pt, fill=blue!6] (1.4, -0.95) rectangle (4.4, 0.95);
+    \node[align=center, font=\bfseries] at (2.9, 0) {Transition\\Circuit $\mathcal{C}_{\delta}$};
+
+    % Output wires
+    \draw[thick] (4.4, 0.66) -- (5.8, 0.66);
+    \node[right] at (5.8, 0.66) {$y_1$ (new symbol)};
+    \draw[thick] (4.4, 0.22) -- (5.8, 0.22);
+    \node[right] at (5.8, 0.22) {$y_2$ (next state bit)};
+    \draw[thick] (4.4, -0.22) -- (5.8, -0.22);
+    \node[right] at (5.8, -0.22) {$y_3$ (halt flag)};
+    \draw[thick] (4.4, -0.66) -- (5.8, -0.66);
+    \node[right] at (5.8, -0.66) {$y_4$ (direction)};
+\end{tikzpicture}
+\caption{Combinational Boolean circuit $\mathcal{C}_{\delta}$ implementing the single-step transition table of \Cref{tab:tm_circuit_transitions}.}
+\label{fig:tm_step_circuit}
+\end{figure}
+
+As depicted in \Cref{fig:tm_step_circuit}, $\mathcal{C}_{\delta}$ computes each single-step transition purely combinatorially (specifically, $y_1 = \neg x_2$, $y_2 = x_1 \land \neg x_2$, $y_3 = x_1 \land x_2$, and $y_4 = \neg(x_1 \oplus x_2)$).
+
+Finally, a full computation of a Turing Machine on an input $x$ can be viewed as a finite sequence of machine configurations $C_0, C_1, \dots, C_T$, where each configuration encodes the tape contents, the current head position, and the current control state, and each step $C_t \to C_{t+1}$ applies the transition circuit (\Cref{fig:tm_computation_steps}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=stealth, font=\small]
+    % Initial configuration C0
+    \draw[thick, fill=gray!10, rounded corners=3pt] (0, -0.5) rectangle (2.6, 0.5);
+    \node[align=center] at (1.3, 0) {$C_0$: Initial\\$(q_0, x)$};
+
+    % Step 1
+    \draw[->, thick] (2.6, 0) -- (3.8, 0) node[midway, above, font=\scriptsize] {Step 1};
+
+    % Configuration C1
+    \draw[thick, fill=blue!5, rounded corners=3pt] (3.8, -0.5) rectangle (6.0, 0.5);
+    \node[align=center] at (4.9, 0) {$C_1$};
+
+    % Dots for intermediate steps
+    \draw[->, thick] (6.0, 0) -- (6.9, 0) node[midway, above, font=\scriptsize] {Step 2};
+    \node at (7.5, 0) {$\cdots$};
+    \draw[->, thick] (8.1, 0) -- (9.1, 0) node[midway, above, font=\scriptsize] {Step $T$};
+
+    % Final configuration CT
+    \draw[thick, fill=green!10, rounded corners=3pt] (9.1, -0.5) rectangle (11.7, 0.5);
+    \node[align=center] at (10.4, 0) {$C_T$: Final\\(\texttt{HALT})};
+\end{tikzpicture}
+\caption{A Turing Machine computation represented as a sequence of configurations linked by single-step transition applications, starting from the initial configuration (input $x$, initial head position, initial state $q_0$) and terminating in a halting configuration.}
+\label{fig:tm_computation_steps}
+\end{figure}
+
+For any language $L \in \mathbb{NP}$ decided by a non-deterministic Turing Machine $\mathcal{N}$ running within a polynomial bound $T(n) = p(n)$, the tape has length at most $p(n)$ and the computation spans at most $p(n)$ steps. Unrolling these $p(n)$ steps into a grid of local cell-and-head transition circuits (with non-deterministic transition choices modeled as free Boolean input wires) produces a combinational Boolean circuit of size $\mathcal{O}(p(n)^2)$. Applying the Tseytin transformation (\Cref{def:tseytin-transformation}) to this circuit yields an equisatisfiable $3$-CNF formula in polynomial time, establishing that $L \le_P 3\text{-SAT}$ for every $L \in \mathbb{NP}$.
+
+
+To formalize this circuit unrolling for deterministic polynomial-time machines, we first establish that any polynomial-time computation can be simulated by a combinational Boolean circuit of polynomial size.
+
+\begin{lemma}{Polynomial-Size Circuit Simulation of Deterministic \glsfmtshortpl{tm}}{dtm-circuit-sim}
+    Let $\mathcal{M}$ be a deterministic polynomial-time Turing Machine whose execution time on inputs of size $n$ is bounded by a polynomial $p(n)$. Then there exists a polynomial $P(n)$ such that for every input size $n$, there is a combinational Boolean circuit $\mathcal{C}$ of size bounded by $P(n)$ that simulates the computation of $\mathcal{M}$ on all inputs of length $n$.
+\end{lemma}
+
+\begin{proof}
+    Let $\mathcal{M}$ have state set $Q$ with $|Q| = m$ states, and fix an input size $n$. By hypothesis, $\mathcal{M}$ halts within at most $p(n)$ steps. Because a Turing Machine moves its read/write head by at most one cell per transition, starting from the initial cell it will never visit more than $2p(n) + 1$ tape cells (accounting for the two extreme cases in which the head moves exclusively left or exclusively right for $p(n)$ consecutive steps).
+
+    Consequently, the complete configuration of $\mathcal{M}$ at any step $t \in \{0, 1, \dots, p(n)\}$ can be encoded using:
+    \begin{itemize}
+        \item $2p(n) + 1$ Boolean variables (bits) to represent the contents of the active portion of the tape (assuming $\Sigma = \{0, 1\}$, or $\lceil \log_2 |\Sigma| \rceil (2p(n)+1)$ bits in general);
+        \item $|Q|$ bits (via one-hot encoding) to represent the current control state;
+        \item $2p(n) + 1$ bits (via one-hot encoding, where exactly one bit is $1$ and all others are $0$) to represent the current head position on the tape.
+    \end{itemize}
+    (More compact logarithmic encodings using $\lceil \log_2 |Q| \rceil$ and $\lceil \log_2(2p(n)+1) \rceil$ bits are also possible.)
+
+    Using building blocks constructed from the single-step transition circuit (\Cref{fig:tm_step_circuit}), we build a combinational Boolean circuit $\mathcal{C}'$ that takes the Boolean encoding of $\mathcal{M}$'s configuration at step $t$ and outputs the configuration at step $t+1$ (\Cref{fig:dtm_circuit_unrolling}, left). Because the configuration representation has length $\mathcal{O}(p(n))$, $\mathcal{C}'$ has a number of inputs, outputs, and gates bounded by some polynomial $q(n)$ in $n$.
+
+    By concatenating (daisy-chaining) $p(n)$ copies of $\mathcal{C}'$ (\Cref{fig:dtm_circuit_unrolling}, right), we simulate $p(n)$ steps of $\mathcal{M}$'s evolution. Supplying the initial configuration on the left causes the circuit to output the final halting configuration on the right. Since each block $\mathcal{C}'$ has size bounded by $q(n)$, the total size of the composite circuit $\mathcal{C}$ is bounded by
+    \[
+        P(n) = p(n) \cdot q(n),
+    \]
+    which remains a polynomial in $n$.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=stealth, font=\scriptsize]
+    % ================= LEFT: SINGLE BLOCK C' =================
+    % State wires
+    \foreach \y in {2.5, 2.3, 2.1} {
+        \draw (0.9, \y) -- (1.4, \y);
+        \draw (2.2, \y) -- (2.7, \y);
+    }
+    \node[left, align=right] at (0.9, 2.3) {State\\encoding};
+
+    % Tape wires
+    \foreach \y in {1.75, 1.55, 1.35, 1.15, 0.95} {
+        \draw (0.9, \y) -- (1.4, \y);
+        \draw (2.2, \y) -- (2.7, \y);
+    }
+    \node[left, align=right] at (0.9, 1.35) {Tape\\contents};
+
+    % Position wires
+    \foreach \y in {0.6, 0.4, 0.2} {
+        \draw (0.9, \y) -- (1.4, \y);
+        \draw (2.2, \y) -- (2.7, \y);
+    }
+    \node[left, align=right] at (0.9, 0.4) {Current\\position};
+
+    % Block C'
+    \draw[thick, fill=gray!25] (1.4, 0.05) rectangle (2.2, 2.65);
+    \node[font=\small\bfseries] at (1.8, 1.35) {$\mathcal{C}'$};
+
+    % Top labels
+    \node[above, align=center] at (0.9, 2.75) {Current\\config.};
+    \node[above, align=center] at (2.7, 2.75) {Next\\config.};
+
+    % ================= RIGHT: DAISY-CHAINED BLOCKS =================
+    \node[left, align=right] at (5.3, 2.3) {Initial\\state};
+    \node[left, align=right] at (5.3, 1.65) {$00\dots 0$};
+    \node[left, align=right] at (5.3, 1.35) {Input $x$};
+    \node[left, align=right] at (5.3, 1.05) {$00\dots 0$};
+    \node[left, align=right] at (5.3, 0.4) {Initial\\position};
+
+    % Initial wires into Step 1
+    \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+        \draw (5.3, \y) -- (5.7, \y);
+    }
+    \node[above, align=center] at (5.3, 2.75) {Initial\\config.};
+
+    % Blocks 1, 2, 3
+    \foreach \idx/\x/\lbl in {1/5.7/{Step 1}, 2/6.9/{Step 2}, 3/8.1/{Step 3}} {
+        \draw[thick, fill=gray!25] (\x, 0.05) rectangle (\x+0.75, 2.65);
+        \node[font=\small\bfseries] at (\x+0.375, 1.35) {$\mathcal{C}'$};
+        \node[above] at (\x+0.375, 2.75) {\lbl};
+        \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+            \draw (\x+0.75, \y) -- (\x+1.2, \y);
+        }
+    }
+
+    % Dots between Step 3 and Step p(n)-1
+    \node at (9.75, 2.3) {$\cdots$};
+    \node at (9.75, 1.35) {$\cdots$};
+    \node at (9.75, 0.4) {$\cdots$};
+
+    % Incoming wires to Step p(n)-1
+    \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+        \draw (10.2, \y) -- (10.6, \y);
+    }
+
+    % Blocks p(n)-1 and p(n)
+    \foreach \x/\lbl in {10.6/{Step $p(n)\!-\!1$}, 11.9/{Step $p(n)$}} {
+        \draw[thick, fill=gray!25] (\x, 0.05) rectangle (\x+0.75, 2.65);
+        \node[font=\small\bfseries] at (\x+0.375, 1.35) {$\mathcal{C}'$};
+        \node[above] at (\x+0.375, 2.75) {\lbl};
+        \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+            \draw (\x+0.75, \y) -- (\x+1.3, \y);
+        }
+    }
+    \node[above, align=center] at (13.3, 2.75) {Final\\config.};
+\end{tikzpicture}
+\caption{(Left) Single-step transition circuit $\mathcal{C}'$ mapping a Boolean configuration encoding to the subsequent configuration. (Right) Concatenating $p(n)$ copies of $\mathcal{C}'$ simulates the full computation of a deterministic \gls{tm} on input $x$ in polynomial size.}
+\label{fig:dtm_circuit_unrolling}
+\end{figure}
+
+\begin{observation}{Structural Completeness of $\mathcal{C}'$}{c-prime-polynomial-remark}
+    Strictly speaking, the proof of \Cref{lem:dtm-circuit-sim} asserts that the single-step circuit $\mathcal{C}'$ has polynomial size $q(n)$ without explicitly constructing its internal gate network. A complete construction verifies that each cell $i \in \{-p(n), \dots, p(n)\}$ only depends on its own current symbol, the head-presence bit at cell $i$, and the global state/transition outputs from \Cref{fig:tm_step_circuit}, confirming that $q(n) = \mathcal{O}(p(n))$ and $P(n) = \mathcal{O}(p(n)^2)$.
+\end{observation}
+
+\begin{lemma}{Polynomial-Size Circuit Simulation of Non-Deterministic \glsfmtshortpl{tm}}{ndtm-circuit-sim}
+    \Cref{lem:dtm-circuit-sim} also holds when the Turing Machine is non-deterministic: for any non-deterministic Turing Machine $\mathcal{N}$ running in polynomial time $p(n)$, there exists a polynomial $P(n)$ such that for every input size $n$, there is a combinational Boolean circuit $\mathcal{C}$ of size bounded by $P(n)$ with $p(n)$ additional non-deterministic choice inputs $x_1, \dots, x_{p(n)}$ that simulates all computation paths of $\mathcal{N}$.
+\end{lemma}
+
+\begin{proof}
+    Whereas a deterministic \gls{tm} evolves along a single linear sequence of configurations (\Cref{fig:tm_computation_steps}), a non-deterministic computation forms a directed acyclic graph in which every configuration transitions to one or more successor configurations depending on its non-deterministic choices—without loss of generality, two choices per step (\Cref{fig:ndtm_computation_dag}). At each step, the computation branches into two paths, and acceptance requires the existence of at least one sequence of branch choices leading from the initial configuration to an accepting halting state (\texttt{ACCEPT}).
+
+    To select and execute a specific computation path, we modify the single-step circuit $\mathcal{C}'$ of \Cref{lem:dtm-circuit-sim} to accept one additional Boolean control input—a \textbf{non-deterministic choice bit}—which acts as a multiplexer selecting between the two possible transition outcomes at that step (\Cref{fig:ndtm_circuit_unrolling}, left).
+
+    Daisy-chaining $p(n)$ copies of this augmented block yields a circuit with $p(n)$ additional Boolean inputs $x_1, x_2, \dots, x_{p(n)}$ (\Cref{fig:ndtm_circuit_unrolling}, right). Every assignment $(x_1, \dots, x_{p(n)}) \in \{0, 1\}^{p(n)}$ determines one of the $2^{p(n)}$ possible computation paths of $\mathcal{N}$ from the initial configuration to a final halting configuration, while the total circuit size remains bounded by a polynomial $P(n)$.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=stealth, font=\scriptsize, node/.style={circle, draw=black, thick, minimum size=0.45cm, inner sep=0pt}]
+    % Level 0
+    \node[node] (c0) at (0, 0) {};
+    \node[left, align=right] at (-0.3, 0) {Initial\\configuration};
+
+    % Level 1
+    \node[node] (c1a) at (1.8, 0.9) {};
+    \node[node] (c1b) at (1.8, -0.9) {};
+    \draw[->, thick] (c0) -- (c1a);
+    \draw[->, thick] (c0) -- (c1b);
+
+    % Level 2
+    \node[node] (c2a) at (3.6, 1.45) {};
+    \node[node] (c2b) at (3.6, 0.45) {};
+    \node[node] (c2c) at (3.6, -0.45) {};
+    \node[node] (c2d) at (3.6, -1.45) {};
+    \draw[->, thick] (c1a) -- (c2a);
+    \draw[->, thick] (c1a) -- (c2b);
+    \draw[->, thick] (c1b) -- (c2c);
+    \draw[->, thick] (c1b) -- (c2d);
+
+    % Outgoing stubs to dots
+    \draw[->, thick] (c2a) -- (4.4, 1.65);
+    \draw[->, thick] (c2a) -- (4.4, 1.25);
+    \draw[->, thick] (c2b) -- (4.4, 0.65);
+    \draw[->, thick] (c2b) -- (4.4, 0.25);
+    \draw[->, thick] (c2c) -- (4.4, -0.25);
+    \draw[->, thick] (c2c) -- (4.4, -0.65);
+    \draw[->, thick] (c2d) -- (4.4, -1.25);
+    \draw[->, thick] (c2d) -- (4.4, -1.65);
+
+    % Dots
+    \node at (5.3, 1.1) {$\cdots$};
+    \node at (5.3, 0) {$\cdots$};
+    \node at (5.3, -1.1) {$\cdots$};
+
+    % Pre-final nodes
+    \node[node] (p1) at (6.4, 1.2) {};
+    \node[node] (p2) at (6.4, 0.4) {};
+    \node[node] (p3) at (6.4, -0.4) {};
+    \node[node] (p4) at (6.4, -1.2) {};
+
+    % Final states
+    \node[font=\bfseries] (rej) at (8.3, 0.65) {\texttt{REJECT}};
+    \node[font=\bfseries] (acc) at (8.3, -0.65) {\texttt{ACCEPT}};
+
+    \draw[->, thick] (p1) -- (rej);
+    \draw[->, thick] (p2) -- (rej);
+    \draw[->, thick] (p3) -- (rej);
+    \draw[->, thick] (p3) -- (acc);
+    \draw[->, thick] (p4) -- (acc);
+\end{tikzpicture}
+\caption{A non-deterministic Turing Machine computation modeled as a directed acyclic graph of configurations. All paths start at the initial configuration (input $x$, blank work tape, initial head positions, initial state $q_0$) and terminate in either \texttt{ACCEPT} or \texttt{REJECT}.}
+\label{fig:ndtm_computation_dag}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=stealth, font=\scriptsize]
+    % ================= LEFT: SINGLE NDTM BLOCK C' =================
+    \foreach \y in {2.5, 2.3, 2.1} {
+        \draw (0.9, \y) -- (1.4, \y);
+        \draw (2.2, \y) -- (2.7, \y);
+    }
+    \node[left, align=right] at (0.9, 2.3) {State\\encoding};
+
+    \foreach \y in {1.75, 1.55, 1.35, 1.15, 0.95} {
+        \draw (0.9, \y) -- (1.4, \y);
+        \draw (2.2, \y) -- (2.7, \y);
+    }
+    \node[left, align=right] at (0.9, 1.35) {Tape\\contents};
+
+    \foreach \y in {0.6, 0.4, 0.2} {
+        \draw (0.9, \y) -- (1.4, \y);
+        \draw (2.2, \y) -- (2.7, \y);
+    }
+    \node[left, align=right] at (0.9, 0.4) {Current\\position};
+
+    % Non-deterministic choice bit at bottom
+    \draw (0.9, -0.35) -- (1.8, -0.35) -- (1.8, 0.05);
+    \node[left, align=right] at (0.9, -0.35) {Non-det.\\choice bit};
+
+    % Block C'
+    \draw[thick, fill=gray!25] (1.4, 0.05) rectangle (2.2, 2.65);
+    \node[font=\small\bfseries] at (1.8, 1.35) {$\mathcal{C}'$};
+
+    \node[above, align=center] at (0.9, 2.75) {Current\\config.};
+    \node[above, align=center] at (2.7, 2.75) {Next\\config.};
+
+    % ================= RIGHT: DAISY-CHAINED NDTM BLOCKS =================
+    \node[left, align=right] at (5.3, 2.3) {Initial\\state};
+    \node[left, align=right] at (5.3, 1.65) {$00\dots 0$};
+    \node[left, align=right] at (5.3, 1.35) {Input $x$};
+    \node[left, align=right] at (5.3, 1.05) {$00\dots 0$};
+    \node[left, align=right] at (5.3, 0.4) {Initial\\position};
+
+    \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+        \draw (5.3, \y) -- (5.7, \y);
+    }
+    \node[above, align=center] at (5.3, 2.75) {Initial\\config.};
+
+    % Blocks 1, 2, 3 with choice bits x1, x2, x3
+    \foreach \idx/\x/\lbl/\cbit in {1/5.7/{Step 1}/{$x_1$}, 2/6.9/{Step 2}/{$x_2$}, 3/8.1/{Step 3}/{$x_3$}} {
+        \draw[thick, fill=gray!25] (\x, 0.05) rectangle (\x+0.75, 2.65);
+        \node[font=\small\bfseries] at (\x+0.375, 1.35) {$\mathcal{C}'$};
+        \node[above] at (\x+0.375, 2.75) {\lbl};
+        \draw (\x+0.375, -0.35) -- (\x+0.375, 0.05);
+        \node[below] at (\x+0.375, -0.35) {\cbit};
+        \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+            \draw (\x+0.75, \y) -- (\x+1.2, \y);
+        }
+    }
+
+    \node at (9.75, 2.3) {$\cdots$};
+    \node at (9.75, 1.35) {$\cdots$};
+    \node at (9.75, 0.4) {$\cdots$};
+    \node at (9.75, -0.35) {$\cdots$};
+
+    \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+        \draw (10.2, \y) -- (10.6, \y);
+    }
+
+    % Blocks p(n)-1 and p(n) with choice bits x_{p(n)-1}, x_{p(n)}
+    \foreach \x/\lbl/\cbit in {10.6/{Step $p(n)\!-\!1$}/{$x_{p(n)-1}$}, 11.9/{Step $p(n)$}/{$x_{p(n)}$}} {
+        \draw[thick, fill=gray!25] (\x, 0.05) rectangle (\x+0.75, 2.65);
+        \node[font=\small\bfseries] at (\x+0.375, 1.35) {$\mathcal{C}'$};
+        \node[above] at (\x+0.375, 2.75) {\lbl};
+        \draw (\x+0.375, -0.35) -- (\x+0.375, 0.05);
+        \node[below] at (\x+0.375, -0.35) {\cbit};
+        \foreach \y in {2.5, 2.3, 2.1, 1.75, 1.55, 1.35, 1.15, 0.95, 0.6, 0.4, 0.2} {
+            \draw (\x+0.75, \y) -- (\x+1.3, \y);
+        }
+    }
+    \node[above, align=center] at (13.3, 2.75) {Final\\config.};
+\end{tikzpicture}
+\caption{Circuit unrolling for a non-deterministic \gls{tm}. (Left) Each $\mathcal{C}'$ block receives a non-deterministic choice bit selecting between transition branches. (Right) The full circuit accepts $p(n)$ choice inputs $x_1, \dots, x_{p(n)}$, each assignment specifying one of the $2^{p(n)}$ computation paths.}
+\label{fig:ndtm_circuit_unrolling}
+\end{figure}
+
+We have thus established how to reduce any language $L \in \mathbb{NP}$ to a polynomial-size Boolean circuit whose outputs encode the final configuration of a non-deterministic \gls{tm} deciding $L$, parameterized by $p(n)$ non-deterministic choice bits. Combining \Cref{lem:ndtm-circuit-sim} with the Tseytin transformation (\Cref{def:tseytin-transformation}) yields the central theorem of complexity theory.
+
+\begin{theorem}{Cook--Levin Theorem}{cook-levin}
+    $3\text{-SAT}$ is \(\mathbb{NP}\)-hard.
+\end{theorem}
+
+\begin{proof}
+    Let $L \in \mathbb{NP}$ be an arbitrary language in \(\mathbb{NP}\), and let $\mathcal{N}$ be a non-deterministic Turing Machine that decides $L$ within polynomial time bound $p(|x|)$.
+
+    Fix an input string $x \in \Sigma^n$ of length $n = |x|$. By \Cref{lem:ndtm-circuit-sim}, we construct in polynomial time a combinational Boolean circuit $\mathcal{C}$ of polynomial size $P(n)$ that, for any truth assignment to the choice inputs $x_1, \dots, x_{p(n)}$, simulates the corresponding computation path of $\mathcal{N}$ over $p(n)$ steps.
+
+    Next, we apply the Tseytin transformation (\Cref{def:tseytin-transformation}) to $\mathcal{C}$ to obtain a $3$-CNF formula $f_{\mathcal{C}}$ of polynomial size $\mathcal{O}(P(n))$ that is satisfied if and only if all wire assignments are consistent with the gates of $\mathcal{C}$.
+
+    Whether $x \in L$ is equivalent to asking: \emph{``Does there exist at least one computation path of $\mathcal{N}(x)$ that terminates in an accepting state?''} We enforce the boundary conditions of a valid accepting computation on $x$ by fixing the truth values of the following variables in $f_{\mathcal{C}}$:
+    \begin{itemize}
+        \item the \textbf{initial state} input variables are fixed to the Boolean representation of the starting state $q_0$;
+        \item the \textbf{input tape} variables are fixed to the representation of the input string $x$ (with remaining work cells set to blank/zero);
+        \item the \textbf{initial position} variables are fixed to the starting cell of $\mathcal{N}$'s read/write head;
+        \item the \textbf{final state} output variables are fixed to the Boolean representation of the accepting halting state (\texttt{ACCEPT}).
+    \end{itemize}
+    Simplifying $f_{\mathcal{C}}$ under these constant assignments produces a $3$-CNF formula $f'_{\mathcal{C}}$ whose remaining free variables include the ancillary gate variables and the $p(n)$ non-deterministic choice bits $x_1, \dots, x_{p(n)}$.
+
+    By construction, $f'_{\mathcal{C}}$ is satisfiable if and only if there exists a sequence of non-deterministic choices $(x_1, \dots, x_{p(n)}) \in \{0, 1\}^{p(n)}$ that drives $\mathcal{N}$ from the valid initial configuration on $x$ to an accepting halting configuration. Therefore,
+    \[
+        x \in L \iff f'_{\mathcal{C}} \in 3\text{-SAT}.
+    \]
+    Because constructing $\mathcal{C}$, applying the Tseytin transformation, and substituting the boundary constants all execute in time polynomial in $n$, we have $L \le_P 3\text{-SAT}$. Since $L \in \mathbb{NP}$ was chosen arbitrarily, $3\text{-SAT}$ is \(\mathbb{NP}\)-hard.
+\end{proof}
+
+Since we already established that $3\text{-SAT} \in \mathbb{NP}$ (a satisfying truth assignment acts as a polynomial-time verifiable certificate), combining \Cref{thm:cook-levin} with \Cref{def:np-complete} yields the first canonical \(\mathbb{NP}\)-complete problem:
+
+\begin{corollary}{$\mathbb{NP}$-Completeness of $3$-SAT}{cor-3sat-np-complete}
+    $3\text{-SAT}$ is \(\mathbb{NP}\)-complete.
+\end{corollary}
+
+\section{More \texorpdfstring{\(\mathbb{NP}\)-complete}{NP-complete} Languages}
+\label{sec:more_np_complete_languages}
+
+\(\mathbb{NP}\)-complete languages play a central role in computational complexity: they represent the hardest problems inside \(\mathbb{NP}\) and establish a tight upper bound on how computationally difficult any problem in \(\mathbb{NP}\) can be.
+
+Because the composition of two polynomial-time reductions is itself a polynomial-time reduction, \(\mathbb{NP}\)-hardness propagates forward along reductions:
+
+\begin{theorem}{Transitivity of \(\mathbb{NP}\)-Hardness}{np-hard-transitivity}
+    If $L$ is \(\mathbb{NP}\)-hard and $L \le_P L'$, then $L'$ is also \(\mathbb{NP}\)-hard.
+\end{theorem}
+
+\begin{proof}
+    Let $L'' \in \mathbb{NP}$ be any language in \(\mathbb{NP}\). Because $L$ is \(\mathbb{NP}\)-hard, there exists a polynomial-time reduction $R_1 : \Sigma^* \to \Sigma^*$ such that $x \in L'' \iff R_1(x) \in L$. Similarly, because $L \le_P L'$, there exists a polynomial-time reduction $R_2 : \Sigma^* \to \Sigma^*$ such that $y \in L \iff R_2(y) \in L'$.
+
+    Consider the composite mapping $R = R_2 \circ R_1$. For every $x \in \Sigma^*$,
+    \[
+        x \in L'' \iff R_1(x) \in L \iff R_2(R_1(x)) \in L'.
+    \]
+    Moreover, if $R_1$ runs in time bounded by a polynomial $p_1(|x|)$ (producing an output of length at most $p_1(|x|)$) and $R_2$ runs in time bounded by a polynomial $p_2(|y|)$, then $R_2(R_1(x))$ is computable in time $\mathcal{O}\bigl(p_2(p_1(|x|))\bigr)$, which is a polynomial in $|x|$. Thus $L'' \le_P L'$ for all $L'' \in \mathbb{NP}$, proving that $L'$ is \(\mathbb{NP}\)-hard.
+\end{proof}
+
+Consequently, to prove that a new problem $L'$ is \(\mathbb{NP}\)-complete, we no longer need to reduce every language in \(\mathbb{NP}\) from scratch: it suffices to verify that $L' \in \mathbb{NP}$ and exhibit a single polynomial-time reduction $L \le_P L'$ from an already known \(\mathbb{NP}\)-complete language $L$.
+
+Applying \Cref{thm:np-hard-transitivity} to the reductions proved earlier in this chapter immediately establishes the \(\mathbb{NP}\)-completeness of several fundamental problems:
+
+\begin{corollary}{$\mathbb{NP}$-Completeness of SAT, INDSET, CLIQUE, and ILP}{cor-np-complete-suite}
+    The languages $\text{SAT}$, $\text{INDSET}$, $\text{CLIQUE}$, and $\text{ILP}$ are all \(\mathbb{NP}\)-complete.
+\end{corollary}
+
+\begin{proof}
+    Each language belongs to \(\mathbb{NP}\) (as a satisfying truth assignment, vertex subset, or integer vector serves as a polynomial-time verifiable certificate) and receives a polynomial-time reduction from a known \(\mathbb{NP}\)-complete language:
+    \begin{enumerate}
+        \item \textbf{$\text{SAT}$ is \(\mathbb{NP}\)-complete:} By \Cref{thm:k-sat-red-sat} (for $k = 3$), $3\text{-SAT} \le_P \text{SAT}$. Since $3\text{-SAT}$ is \(\mathbb{NP}\)-hard (\Cref{thm:cook-levin}) and $\text{SAT} \in \mathbb{NP}$, $\text{SAT}$ is \(\mathbb{NP}\)-complete.
+        \item \textbf{$\text{INDSET}$ is \(\mathbb{NP}\)-complete:} By \Cref{thm:3sat-red-indset}, $3\text{-SAT} \le_P \text{INDSET}$. Since $3\text{-SAT}$ is \(\mathbb{NP}\)-hard and $\text{INDSET} \in \mathbb{NP}$, $\text{INDSET}$ is \(\mathbb{NP}\)-complete.
+        \item \textbf{$\text{CLIQUE}$ is \(\mathbb{NP}\)-complete:} By \Cref{thm:indset-clique-equivalence}, $\text{INDSET} \le_P \text{CLIQUE}$. Since $\text{INDSET}$ is \(\mathbb{NP}\)-hard and $\text{CLIQUE} \in \mathbb{NP}$, $\text{CLIQUE}$ is \(\mathbb{NP}\)-complete.
+        \item \textbf{$\text{ILP}$ is \(\mathbb{NP}\)-complete:} By \Cref{thm:sat-red-ilp}, $\text{SAT} \le_P \text{ILP}$. Since $\text{SAT}$ is \(\mathbb{NP}\)-hard and $\text{ILP} \in \mathbb{NP}$, $\text{ILP}$ is \(\mathbb{NP}\)-complete.
+    \end{enumerate}
+\end{proof}
+
+To expand our repertoire of \(\mathbb{NP}\)-complete graph problems, we next introduce vertex coloring.
+
+\begin{definition}{$k$-Vertex Coloring ($k$-COLOR)}{k-vertex-coloring}
+    Given an undirected graph $G = (V, E)$ and a positive integer $k \in \mathbb{N}$, the \textbf{$k$-Vertex Coloring} decision problem asks whether there exists a color assignment $c : V \to \{1, 2, \dots, k\}$ (using at most $k$ colors) such that no two adjacent vertices share the same color:
+    \[
+        \forall (u, v) \in E, \quad c(u) \neq c(v).
+    \]
+\end{definition}
+
+Clearly, $k\text{-COLOR} \in \mathbb{NP}$ for every $k \ge 1$: given a candidate coloring $c : V \to \{1, \dots, k\}$ as a certificate, a deterministic verifier can check in $\mathcal{O}(|V| + |E|)$ time that every vertex receives a valid color in $\{1, \dots, k\}$ and that $c(u) \neq c(v)$ holds for every edge $(u, v) \in E$. In particular, we focus on the case $k = 3$ ($3\text{-COLOR}$).
