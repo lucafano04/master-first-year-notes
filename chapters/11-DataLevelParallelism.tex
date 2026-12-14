@@ -1,0 +1,329 @@
+\chapter{Data-Level Parallelism}
+\label{ch:data_level_parallelism}
+
+To classify computer architectures according to how they exploit concurrency across instruction and data streams, Flynn's taxonomy defines three primary execution paradigms:
+
+\begin{definition}{\glsfmtfull{sisd}}{sisd}
+    There is no hardware parallelism; a single instruction stream operates sequentially on a single data stream. This is the standard model for traditional single-threaded scalar execution.
+\end{definition}
+
+\begin{definition}{\glsfmtfull{mimd}}{mimd}
+    Multiple independent threads of execution operate in parallel, each fetching its own instruction stream and processing its own data stream. This is the foundational model of multicore processors and multiprocessor systems.
+\end{definition}
+
+\begin{definition}{\glsfmtfull{simd}}{simd}
+    A hybrid execution model in which a single instruction is broadcast and applied simultaneously across many (related or unrelated) data elements. This paradigm underpins vector processors, multimedia instruction extensions, and modern GPU architectures.
+\end{definition}
+
+The \gls{simd} paradigm is highly effective whenever an application must apply identical computations across large collections of independent data elements—such as iterating over large arrays or matrices without loop-carried dependencies. Furthermore, \gls{simd} is inherently energy-efficient: control logic is amortized across multiple execution lanes rather than duplicated per \gls{fu}, and instructions are fetched and decoded far less frequently, improving memory bandwidth efficiency and latency tolerance.
+
+\section{Vector Architectures}
+\label{sec:vector_architectures}
+
+The fundamental principle of a vector architecture is to fetch an entire contiguous or strided set of data elements from memory into large on-chip \textbf{vector registers}, perform pipelined arithmetic operations directly on those vector registers, and finally disperse (store) the computed vector results back into memory. These architectural vector registers are explicitly managed by the compiler and serve to hide memory latency by fully leveraging available memory bandwidth.
+
+\subsection{The VMIPS Vector Architecture}
+
+A canonical example of a vector processor is \textbf{VMIPS}, an architectural model loosely based on the Cray-1 supercomputer:
+\begin{itemize}
+    \item \textbf{Vector Register File:} Comprises 8 vector registers (\texttt{V0}--\texttt{V7}), each capable of holding 64 elements of 64-bit data. To sustain concurrent vector operations, the vector register file provides 16 read ports and 8 write ports.
+    \item \textbf{Vector Functional Units (\glspl{fu}):} All vector execution units are fully pipelined, with hardware interlocks that detect both data and structural hazards across vector lanes.
+    \item \textbf{Vector Load/Store Unit:} Fully pipelined to stream data between memory and vector registers at a sustained rate of one 64-bit word per clock cycle after an initial memory startup latency.
+    \item \textbf{Scalar Register Files:} Includes standard scalar state consisting of 32 general-purpose integer registers (\texttt{R0}--\texttt{R31}) and 32 floating-point registers (\texttt{F0}--\texttt{F31}).
+\end{itemize}
+
+\subsection{Case Study: The DAXPY Kernel ($Y = aX + Y$)}
+
+To illustrate the efficiency of vector architectures, consider the standard \textsf{DAXPY} linear algebra kernel (Double-precision $a \cdot X$ Plus $Y$) operating over vectors of length $n = 64$:
+
+\begin{lstlisting}[language=C, caption={C Implementation of the DAXPY Vector Loop}]
+void vectorAdd(int n, double a, double *x, double *y) {
+    for (int i = 0; i < n; ++i) {
+        y[i] = a * x[i] + y[i];
+    }
+}
+\end{lstlisting}
+
+\subsubsection{Scalar MIPS Implementation}
+When compiled for a standard scalar MIPS processor, each iteration must explicitly load individual elements, perform scalar arithmetic, store the result, increment array pointers, and evaluate loop exit bounds:
+
+\begin{lstlisting}[caption={Scalar MIPS Assembly for DAXPY ($n = 64$, 8 bytes per double)}]
+      L.D     F0, a           ; load scalar a
+      DADDIU  R4, Rx, #512    ; last address to load (64 * 8 bytes)
+Loop: L.D     F2, 0(Rx)       ; load X(i)
+      MUL.D   F2, F2, F0      ; a * X(i)
+      L.D     F4, 0(Ry)       ; load Y(i)
+      ADD.D   F4, F4, F2      ; a * X(i) + Y(i)
+      S.D     0(Ry), F4       ; store into Y(i)
+      DADDIU  Rx, Rx, #8      ; increment index to X
+      DADDIU  Ry, Ry, #8      ; increment index to Y
+      DSUBU   R20, R4, Rx     ; compute bound
+      BNEZ    R20, Loop       ; check if done
+\end{lstlisting}
+
+\subsubsection{VMIPS Vector Implementation}
+Because there are no loop-carried data dependencies across iterations, the VMIPS compiler eliminates the loop construct entirely for a 64-element vector. VMIPS instruction mnemonics encode operand types directly in their suffixes:
+\begin{itemize}
+    \item \texttt{ADDVV.D}: Vector-vector double-precision addition (adds corresponding elements of two vector registers).
+    \item \texttt{ADDVS.D} / \texttt{MULVS.D}: Vector-scalar double-precision addition/multiplication (applies a scalar register operand across every element of a vector register).
+    \item \texttt{LV} / \texttt{SV}: Vector load and vector store between a contiguous memory address and a vector register.
+\end{itemize}
+
+\begin{lstlisting}[caption={VMIPS Vector Assembly for DAXPY ($Y = aX + Y$)}]
+L.D      F0, a           ; load scalar a
+LV       V1, Rx          ; load vector X
+MULVS.D  V2, V1, F0      ; vector-scalar multiply: a * X
+LV       V3, Ry          ; load vector Y
+ADDVV.D  V4, V2, V3      ; vector-vector add: a * X + Y
+SV       Ry, V4          ; store result into vector Y
+\end{lstlisting}
+
+\begin{observation}{Instruction Bandwidth and Loop Overhead Reduction}{vmips-daxpy-comparison}
+    For a 64-element vector ($n = 64$), the scalar MIPS implementation executes $2 + (9 \times 64) = 578$ dynamic instructions—nearly 600 instructions—of which nearly half ($4 \times 64 = 256$ instructions, or $44.3\%$) are pure loop-control and pointer-increment overhead (\texttt{DADDIU}, \texttt{DSUBU}, \texttt{BNEZ}). In contrast, the VMIPS implementation requires only \textbf{6 instructions} total, reducing instruction fetch and decode bandwidth by nearly two orders of magnitude while eliminating branch stalls entirely.
+\end{observation}
+
+\subsection{Vector Chaining and Convoys}
+\label{subsec:vector_chaining}
+
+In a basic vector pipeline without forwarding, dependent vector instructions must wait until the preceding vector instruction finishes writing all $n$ elements to its destination vector register before starting. Instructions that can execute together in the same period without structural hazards form a \textbf{convoy}, and the execution time of a single convoy is called a \textbf{chime} (approximately $n$ clock cycles, excluding pipeline startup latency).
+
+To eliminate stalls between dependent vector operations, modern vector processors implement \textbf{vector chaining}—the vector equivalent of register forwarding (bypassing) in scalar pipelines.
+
+\begin{definition}{Vector Chaining}{vector-chaining}
+    \textbf{Vector chaining} allows a vector operation to begin execution as soon as the individual elements of its source vector operand are produced by a preceding functional unit or load pipeline, forwarding results element-by-element rather than waiting for the entire vector register to complete.
+\end{definition}
+
+Applying vector chaining to the \textsf{DAXPY} kernel overlaps memory transfers with floating-point arithmetic, collapsing the execution schedule into \textbf{two convoys}:
+\begin{enumerate}
+    \item \textbf{Convoy 1:} \texttt{LV V1, Rx} chained directly into \texttt{MULVS.D V2, V1, F0}
+    \item \textbf{Convoy 2:} \texttt{LV V3, Ry} chained into \texttt{ADDVV.D V4, V2, V3}, which in turn chains into \texttt{SV Ry, V4}
+\end{enumerate}
+
+For a 64-element vector ($n = 64$), executing 2 convoys (2 chimes) reduces total execution time to:
+\begin{equation}
+    T_{\text{chained}} \approx 2 \times 64 = 128 \text{ clock cycles}
+\end{equation}
+
+\subsection{Multiple Execution Lanes}
+\label{subsec:multiple_lanes}
+
+With a single functional unit per operation type, vector execution remains element-sequential, processing only one element per clock cycle. However, by definition, a single vector instruction specifies $n$ \textbf{independent} operations across corresponding element positions ($A[i] \text{ op } B[i]$) with no cross-element dependencies.
+
+To exploit this inherent parallelism, vector processors replicate arithmetic pipelines across \textbf{multiple hardware lanes}:
+
+\begin{concept}{Multi-Lane Vector Architecture}{vector-multiple-lanes}
+    In a multi-lane vector unit with $L$ lanes (e.g., $L = 4$):
+    \begin{itemize}
+        \item \textbf{Interleaved Register Partitioning:} Each vector register is partitioned across the lanes such that lane $k \in \{0, \dots, L-1\}$ holds elements $k, k+L, k+2L, \dots$ (e.g., every fourth element in a 4-lane design).
+        \item \textbf{Hardwired Element Alignment:} Element $i$ of vector register $A$ is physically hardwired to element $i$ of vector register $B$ within the same lane, eliminating cross-lane routing for element-wise vector operations.
+        \item \textbf{Reduced Wiring Complexity:} Partitioning the vector register file across lanes drastically reduces global register file ports and wire length, while still permitting scalar operands to be broadcast simultaneously to all lanes.
+    \end{itemize}
+\end{concept}
+
+\begin{figure}[htpb]
+\centering
+\begin{tikzpicture}[scale=0.88, >=stealth, font=\small]
+    % Scalar Broadcast Bus
+    \node [draw, rectangle, rounded corners=3pt, fill=orange!20, minimum width=2.4cm, minimum height=0.7cm, font=\bfseries\scriptsize] (scalar) at (4.5, 4.3) {Scalar Register ($F_0$)};
+    \draw [->, thick, orange!80!black] (scalar.south) -- (4.5, 3.6) -- (0.9, 3.6);
+    \draw [thick, orange!80!black] (4.5, 3.6) -- (8.1, 3.6);
+
+    % 4 Lanes
+    \foreach \lane/\elems in {0/{0, 4, 8, ...}, 1/{1, 5, 9, ...}, 2/{2, 6, 10, ...}, 3/{3, 7, 11, ...}} {
+        \pgfmathsetmacro{\x}{\lane * 2.4}
+        % Lane Box
+        \draw [rounded corners=4pt, fill=blue!5, thick] (\x, 0) rectangle (\x+1.8, 3.2);
+        \node [font=\bfseries\scriptsize] at (\x+0.9, 2.95) {Lane \lane};
+        
+        % Scalar drop arrow
+        \draw [->, thick, orange!80!black] (\x+0.9, 3.6) -- (\x+0.9, 3.2);
+
+        % Local Vector Register Slice
+        \node [draw, rectangle, fill=white, minimum width=1.4cm, minimum height=0.9cm, align=center, font=\tiny] at (\x+0.9, 2.15) {\textbf{VRF Slice}\\[1pt]Elems \elems};
+
+        % Local FU
+        \node [draw, rectangle, fill=green!15, minimum width=1.4cm, minimum height=0.7cm, align=center, font=\tiny\bfseries] at (\x+0.9, 0.75) {Vector FU\\[-1pt]Pipeline};
+
+        % Connection VRF <-> FU
+        \draw [<->, thick] (\x+0.9, 1.7) -- (\x+0.9, 1.1);
+    }
+\end{tikzpicture}
+\caption{Partitioning a vector register file and arithmetic pipelines across 4 parallel execution lanes.}
+\label{fig:vector_lanes}
+\end{figure}
+
+\subsection{Vector Length Register (\glsfmtshort{vlr}) and Strip Mining}
+\label{subsec:vlr_strip_mining}
+
+In practical workloads, the runtime length $n$ of a vector is rarely known at compile time and frequently exceeds the hardware's \textbf{Maximum Vector Length ($\text{MVL}$)} (e.g., $\text{MVL} = 64$ in VMIPS). To handle arbitrary vector sizes, vector processors provide a special control register called the \textbf{Vector Length Register ($\text{VLR}$)}, which restricts every vector instruction to operate only on elements $0$ through $\text{VLR} - 1$.
+
+When $n > \text{MVL}$, the compiler applies \textbf{strip mining}, generating a loop that processes the data in chunks of size $\text{MVL}$ plus one remainder block of size $n \bmod \text{MVL}$:
+
+\begin{lstlisting}[language=C, caption={Strip-Mining Loop Structure for Arbitrary Vector Length $n$}]
+low = 0;
+VL = (n % MVL);                                  // find odd-size piece
+for (j = 0; j <= (n / MVL); j = j + 1) {         // outer loop (MVL = Max Vector Length)
+    for (i = low; i < (low + VL); i = i + 1)     // runs for length VL
+        Y[i] = a * X[i] + Y[i];                  // main vector operation
+    low = low + VL;                              // start index of next vector strip
+    VL = MVL;                                    // reset length to maximum length
+}
+\end{lstlisting}
+
+By executing the remainder strip ($n \bmod \text{MVL}$) during the first iteration ($j = 0$), all subsequent iterations ($j \ge 1$) operate uniformly at full hardware capacity ($\text{VL} = \text{MVL}$) without requiring conditional branch checks inside the inner vector loop.
+
+\subsection{Vector Mask Registers (Predicated Execution)}
+\label{subsec:vector_mask_registers}
+
+Conditional branches inside loops introduce control dependencies that prevent standard vectorization. To vectorize loops containing conditional element updates, vector architectures include \textbf{Vector Mask Registers ($\text{VM}$)}—bit-vectors of length $\text{MVL}$ that enable element-level predication.
+
+Consider a conditional vector subtraction loop:
+\begin{lstlisting}[language=C, caption={Conditional Loop Requiring Vector Predication}]
+for (i = 0; i < 64; i = i + 1) {
+    if (X[i] != 0)
+        X[i] = X[i] - Y[i];
+}
+\end{lstlisting}
+
+Using a vector comparison instruction (\texttt{SNEVS.D}: Set Vector Mask if Not Equal to Scalar), the VMIPS compiler converts the control dependency into predicated vector execution:
+
+\begin{lstlisting}[caption={VMIPS Predicated Vector Assembly Using Vector Mask (\texttt{VM})}]
+LV       V1, Rx          ; load vector X into V1
+LV       V2, Ry          ; load vector Y into V2
+L.D      F0, #0          ; load FP zero into F0
+SNEVS.D  V1, F0          ; sets VM(i) = 1 if V1(i) != F0, else 0
+SUBVV.D  V1, V1, V2      ; subtract under vector mask (writes only where VM(i) == 1)
+SV       Rx, V1          ; store masked result back into X
+\end{lstlisting}
+
+\begin{observation}{Throughput Impact of Vector Masking}{vector-mask-gflops}
+    While vector mask registers allow conditional loops to execute without branch stalls, the sustained \textbf{GFLOPS rate decreases}. Even when mask bits are cleared ($\text{VM}[i] = 0$), the corresponding elements still occupy execution slots in the vector lanes and consume memory bandwidth, lowering effective computational throughput proportionally to the fraction of masked-off elements.
+\end{observation}
+
+\subsection{Interleaved Memory Banks}
+\label{subsec:vector_memory_banks}
+
+To sustain high-bandwidth vector loads and stores without stalling arithmetic lanes, main memory is partitioned into multiple independent \textbf{interleaved memory banks} (commonly backed by synchronous DDR DRAM). While one bank is busy completing a read or write cycle, the memory controller can initiate accesses to other banks in parallel.
+
+\begin{example}{Memory Bank Sizing in the Cray T90 Supercomputer}{cray-t90-banks}
+    Consider a Cray T90 vector supercomputer with the following architectural parameters:
+    \begin{itemize}
+        \item \textbf{Processor Count:} $32$ vector processors
+        \item \textbf{Memory Issue Rate:} $4\text{ vector loads} + 2\text{ vector stores} = 6\text{ memory accesses per cycle}$ per processor
+        \item \textbf{Processor Cycle Time:} $t_{\text{CPU}} = 2.167\text{ ns}$
+        \item \textbf{Memory Bank Cycle Time:} $t_{\text{RAM}} = 15\text{ ns}$
+    \end{itemize}
+    The number of processor cycles required for a single memory bank to complete an access and recover is:
+    \begin{equation}
+        N_{\text{busy}} = \left\lceil \frac{15\text{ ns}}{2.167\text{ ns}} \right\rceil = 7\text{ clock cycles}
+    \end{equation}
+    To prevent structural bank conflicts when issuing $6$ accesses every cycle, each processor requires at least:
+    \begin{equation}
+        \text{Banks per Processor} = 7 \times (4 + 2) = 42\text{ banks}
+    \end{equation}
+    Across all $32$ processors, the system requires a minimum of:
+    \begin{equation}
+        \text{Total Banks} = 32 \times 42 = 1344\text{ memory banks}
+    \end{equation}
+    (In practice, hardware implementations round up to a power of two, such as $2048$ banks.)
+\end{example}
+
+\subsection{Strided Memory Accesses and Bank Conflicts}
+\label{subsec:strided_memory_access}
+
+Vector memory accesses do not always target contiguous memory addresses. Consider standard $100 \times 100$ matrix multiplication stored in row-major order:
+
+\begin{lstlisting}[language=C, caption={Matrix Multiplication Exhibiting Unit and Non-Unit Memory Strides}]
+for (i = 0; i < 100; i = i + 1) {
+    for (j = 0; j < 100; j = j + 1) {
+        A[i][j] = 0.0;
+        for (k = 0; k < 100; k = k + 1)
+            A[i][j] = A[i][j] + B[i][k] * D[k][j];
+    }
+}
+\end{lstlisting}
+
+To vectorize the inner dot-product computation across index $k$:
+\begin{itemize}
+    \item Elements of row \texttt{B[i][k]} reside in adjacent memory locations (\textbf{unit stride}).
+    \item Elements of column \texttt{D[k][j]} are separated by an entire row of $100$ elements (\textbf{non-unit stride}).
+\end{itemize}
+
+To load non-contiguous vectors, the processor stores the byte distance between consecutive elements (the \textbf{stride}) in a general-purpose scalar register and executes a \textbf{Load Vector With Stride} (\texttt{LVWS}) instruction (and \texttt{SVWS} for strided stores).
+
+\begin{observation}{Memory Bank Conflicts Under Non-Unit Strides}{stride-bank-conflict}
+    Non-unit strides can cause severe \textbf{memory bank conflicts} when the stride shares a common factor with the number of interleaved memory banks.
+    
+    Assume a memory system with \textbf{8 interleaved banks} using a \textbf{4-byte word} interleave factor (where byte address $A$ maps to bank $\lfloor A / 4 \rfloor \bmod 8$), and a vector stride of \textbf{800 bytes} (corresponding to $100$ double-precision 8-byte elements):
+    \begin{align}
+        \text{Access 0 (Address } 0\text{):} &\quad \left(\frac{0}{4}\right) \bmod 8 = 0 \implies \textbf{Bank 0} \\
+        \text{Access 1 (Address } 800\text{):} &\quad \left(\frac{800}{4}\right) \bmod 8 = 200 \bmod 8 = 0 \implies \textbf{Bank 0}
+    \end{align}
+    Because every successive element lands in \textbf{Bank 0}, all vector accesses collide on the same bank, forcing the pipeline to stall for the full bank cycle time between every element transfer.
+\end{observation}
+
+\subsection{Gather-Scatter Operations for Sparse Matrices}
+\label{subsec:gather_scatter}
+
+Scientific and sparse linear algebra workloads frequently store matrices in compressed formats, accessing non-zero elements indirectly via index arrays rather than constant strides:
+
+\begin{lstlisting}[language=C, caption={Sparse Vector Addition Using Indirect Index Arrays}]
+for (i = 0; i < n; i = i + 1) {
+    A[K[i]] = A[K[i]] + C[M[i]];
+}
+\end{lstlisting}
+
+To vectorize indirect memory addressing, vector architectures provide \textbf{gather} and \textbf{scatter} instructions:
+\begin{itemize}
+    \item \textbf{Gather (\texttt{LVI} -- Load Vector Indexed):} Fetches elements from non-contiguous memory locations computed by adding a base address register to each element offset stored in an index vector register.
+    \item \textbf{Scatter (\texttt{SVI} -- Store Vector Indexed):} Writes elements from a vector register into memory addresses computed by adding a base address register to an index vector register.
+\end{itemize}
+
+\begin{lstlisting}[caption={VMIPS Vector Assembly for Sparse Addition Using Gather-Scatter}]
+LV       Vk, Rk          ; load index vector K into Vk
+LVI      Va, (Ra + Vk)   ; gather A[K[i]] into Va
+LV       Vm, Rm          ; load index vector M into Vm
+LVI      Vc, (Rc + Vm)   ; gather C[M[i]] into Vc
+ADDVV.D  Va, Va, Vc      ; vector addition: A[K[i]] + C[M[i]]
+SVI      (Ra + Vk), Va   ; scatter result back into A[K[i]]
+\end{lstlisting}
+
+\begin{observation}{Memory Aliasing in Gather-Scatter Execution}{gather-scatter-aliasing}
+    Because target addresses depend on runtime values inside index vectors (\texttt{Vk}, \texttt{Vm}), the hardware cannot statically guarantee the absence of memory bank conflicts or duplicate indices within a single scatter operation. Consequently, the compiler or programmer must guarantee that destination indices in \texttt{K[i]} are distinct (or rely on explicit hardware serialization) to avoid loop-carried write hazards.
+\end{observation}
+
+\section{\glsfmtshort{simd} Instruction Set Extensions}
+\label{sec:simd_extensions}
+
+While full vector architectures excel in supercomputing, general-purpose microprocessors exploit sub-word data-level parallelism through \textbf{\gls{simd} Instruction Set Extensions} (such as Intel MMX/SSE/AVX and ARM NEON).
+
+\subsection{Sub-Word Parallelism and Partitioned ALUs}
+
+Multimedia, image processing, and signal processing workloads routinely operate on narrow data types—such as 8-bit color channels, 16-bit audio samples, or 32-bit single-precision floats—that are significantly narrower than a processor's native 64-bit, 128-bit, 256-bit, or 512-bit register width.
+
+\begin{concept}{Partitioned Carry Chains in SIMD ALUs}{simd-partitioned-adder}
+    \gls{simd} extensions pack multiple narrow data elements into a single wide register and execute identical operations across all packed sub-words in parallel:
+    \begin{itemize}
+        \item To perform eight simultaneous 8-bit additions on a 64-bit ALU, the hardware simply \textbf{disconnects the internal carry chains} at every 8-bit boundary.
+        \item Because carry signals cannot propagate across partitioned boundaries, a single wide hardware adder executes multiple independent narrow additions in one clock cycle with minimal additional silicon area.
+    \end{itemize}
+\end{concept}
+
+\subsection{Limitations Compared to Full Vector Architectures}
+
+Although multimedia \gls{simd} extensions share the single-instruction multiple-data philosophy, they impose several architectural restrictions relative to true vector processors (like VMIPS):
+
+\begin{table}[htbp]
+\centering
+\caption{Architectural Comparison: Full Vector Processors vs. Multimedia \glsfmtshort{simd} Extensions}
+\label{tab:vector_vs_simd_extensions}
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\textwidth}{|>{\hsize=0.75\hsize\raggedright\arraybackslash}X|>{\hsize=1.12\hsize\raggedright\arraybackslash}X|>{\hsize=1.13\hsize\raggedright\arraybackslash}X|}
+\hline
+\textbf{Feature} & \textbf{Vector Architecture (e.g., VMIPS)} & \textbf{Multimedia \glsfmtshort{simd} Extensions} \\ \hline
+\textbf{Vector Length Specification} & Dynamic via the \textbf{Vector Length Register ($\text{VLR}$)}; strip mining handles arbitrary sizes seamlessly. & \textbf{Fixed in the opcode} (e.g., 4, 8, or 16 elements); expanding register widths requires adding new ISA instructions. \\ \hline
+\textbf{Memory Addressing Modes} & Supports contiguous unit-stride, constant non-unit stride (\texttt{LVWS}), and indexed gather-scatter (\texttt{LVI}/\texttt{SVI}). & Primarily limited to \textbf{contiguous, aligned} block loads/stores; strided or irregular layouts require costly pack/shuffle instructions. \\ \hline
+\textbf{Predicated Execution} & Native hardware \textbf{Vector Mask Registers ($\text{VM}$)} enable element-level conditional execution. & Traditional extensions \textbf{lack mask registers}, requiring bitwise logical masking (\texttt{AND}/\texttt{OR}) or scalar fallback loops. \\ \hline
+\end{tabularx}
+\end{table}
