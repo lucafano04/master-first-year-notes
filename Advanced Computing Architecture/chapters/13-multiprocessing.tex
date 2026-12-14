@@ -1,0 +1,167 @@
+\chapter{Multiprocessing and Cache Coherence}
+\label{ch:multiprocessing}
+
+Thread-level parallelism (\cref{ch:thread_level_parallelism}) can be exploited by running several threads on \emph{multiple processors} (or cores) that share a common address space. Multiprocessors are classified according to how the memory is organized with respect to the processors.
+
+\section{Shared-Memory Multiprocessor Organizations}
+\label{sec:mp_organizations}
+
+\begin{definition}{\glsfmtfull{smp}}{smp}
+    A \textbf{\glsxtrfull{smp}} has a small number of cores that share a single, centralized memory with \emph{uniform} access latency for all processors: \glsxtrfull{uma}.
+\end{definition}
+
+A typical example of an \gls{smp} is a multicore processor. Sharing a single memory is feasible because the bandwidth demanded by a \emph{small} number of cores can still be sustained by one memory system.
+
+\begin{definition}{\glsfmtfull{dsm}}{dsm}
+    A \textbf{\glsxtrfull{dsm}} multiprocessor typically consists of many cores. The memory is physically \emph{distributed} among the processors, so that the aggregate bandwidth scales with their number. Accessing local memory is faster than accessing the memory of another node: \glsxtrfull{numa}.
+\end{definition}
+
+In a \gls{dsm} the processors are connected through direct (switched) or indirect (multi-hop) interconnection networks. Even though the memory is physically distributed, the \emph{address space is still shared} among all processors: any processor can access any memory location with ordinary loads and stores.
+
+\section{Communication, Coherence and Consistency}
+\label{sec:coherence_consistency}
+
+Independently of the organization, processes communicate by \textbf{sharing memory}. Some data is \emph{private} and used locally by a single processor; other data is \emph{shared} among processors.
+
+When shared data is cached, it is \emph{replicated} in several caches. Replication reduces access latency and also reduces contention when several processors access the same data simultaneously. However, it introduces the problem of keeping the copies in the caches and in memory \textbf{coherent}.
+
+\begin{example}{The Cache Coherence Problem}{coherence-problem}
+    Two processors A and B with write-through caches access location X, initially holding the value 1 in memory:
+    \begin{center}
+    \begin{tabular}{|c|l|c|c|c|}
+    \hline
+    \textbf{Time} & \textbf{Event} & \textbf{Cache A} & \textbf{Cache B} & \textbf{Memory X} \\ \hline
+    0 & & & & 1 \\ \hline
+    1 & Processor A reads X & 1 & & 1 \\ \hline
+    2 & Processor B reads X & 1 & 1 & 1 \\ \hline
+    3 & Processor A stores 0 into X & 0 & 1 & 0 \\ \hline
+    \end{tabular}
+    \end{center}
+    After time 3, processor B still reads the stale value 1 from its cache. The problem arises \emph{even with write-through} caches: writing through updates the memory, but not the copies held by the other caches.
+\end{example}
+
+The correct behavior of shared memory is characterized by two distinct properties.
+
+\begin{definition}{Coherence and Consistency}{coherence-consistency}
+    \begin{itemize}
+        \item \textbf{Coherence} defines \emph{what} value a read can return, considering reads and writes to the \emph{same} memory location:
+        \begin{itemize}
+            \item every read by any processor returns the most recently written value;
+            \item writes to the same location by any two processors are seen \emph{in the same order} by all processors (\emph{write serialization}).
+        \end{itemize}
+        \item \textbf{Consistency} defines \emph{when} a written value will be returned by a read, considering accesses to \emph{different} memory locations: if a processor writes location A and then location B, any processor that sees the new value of B must also see the new value of A.
+    \end{itemize}
+\end{definition}
+
+\begin{example}{A Consistency Problem}{consistency-problem}
+    Locations A and B are cached by both processors, initially with value 0:
+    \begin{center}
+    \begin{tabular}{l@{\hspace{2cm}}l}
+    \textbf{P1} & \textbf{P2} \\
+    \texttt{A = 0;} & \texttt{B = 0;} \\
+    \texttt{...} & \texttt{...} \\
+    \texttt{A = 1;} & \texttt{B = 1;} \\
+    \texttt{L1: if (B == 0) ...} & \texttt{L2: if (A == 0) ...}
+    \end{tabular}
+    \end{center}
+    If writes took effect immediately, the two \texttt{if} conditions could never both be true: whichever write happens first makes the other processor's condition false. If instead the write invalidation (\cref{sec:snooping_protocols}) is \emph{delayed}, P1 may test B before seeing the invalidation caused by \texttt{B = 1}, and P2 may test A before seeing the invalidation caused by \texttt{A = 1}: both conditions evaluate to true.
+
+    The simplest solution is to require each processor to wait for a memory access to complete before issuing the next one.
+\end{example}
+
+\section{Enforcing Coherence}
+\label{sec:enforcing_coherence}
+
+Coherent caches provide two services that are essential for performance:
+\begin{itemize}
+    \item \textbf{Migration:} data can move to a local cache and be used there transparently, reducing the latency and the bandwidth demand on the shared memory;
+    \item \textbf{Replication:} shared data that is read simultaneously can have copies in several caches, reducing latency and contention.
+\end{itemize}
+
+Cache coherence protocols keep track of the sharing status of each data block. There are two main classes:
+\begin{itemize}
+    \item \textbf{Snooping:} every cache that holds a copy of a block also holds its sharing status; each core tracks the status by observing (\emph{snooping}) a shared broadcast medium, typically a bus.
+    \item \textbf{Directory based:} the sharing status of each block of physical memory is kept in a single location, the \emph{directory}.
+\end{itemize}
+
+\section{Snooping Coherence Protocols}
+\label{sec:snooping_protocols}
+
+In a snooping protocol:
+\begin{itemize}
+    \item the \textbf{state is maintained at the caches}: every cache holding a shared block has a copy of the block's state;
+    \item all requests for a block are \textbf{broadcast} to all processors;
+    \item traffic generated by the other processors must check the tags of \emph{every} cache. This interference may make the cache unavailable to its own processor; to avoid stalling it, the address tags provide a separate port dedicated to snooping.
+\end{itemize}
+
+There are two strategies to react to a write.
+
+\subsection{Write Invalidate}
+
+\begin{concept}{Write-Invalidate Protocol}{write-invalidate}
+    \begin{itemize}
+        \item \textbf{On a write:} the processor issues an invalidation on the bus \emph{before} writing its local copy; all other caches holding a copy of the block invalidate it; the writing processor can then update its local data. The bus serializes the accesses and broadcasts the invalidation, so a write cannot complete until bus access is obtained.
+        \item \textbf{On a second write by the same processor:} no new invalidation is needed, unless another processor has requested the block in the meantime. There is no extra bus activity, which reduces the demand on bus bandwidth (similarly to write-back).
+        \item \textbf{On a read by another processor:} with write-through caches, the data is read from memory; with write-back caches, the data is supplied by the cache that holds the most recent copy, and the memory is updated.
+    \end{itemize}
+\end{concept}
+
+\subsection{Write Update}
+
+\begin{concept}{Write-Update Protocol}{write-update}
+    \begin{itemize}
+        \item \textbf{On a write:} the new data is sent on the bus, and all caches holding the block update their copy.
+        \item \textbf{On a second write:} the data is sent on the bus again and all caches update again. Since \emph{every} write is broadcast, this protocol requires much more bus bandwidth.
+        \item \textbf{On a read by another processor:} the local cache is already up to date and is simply read, with low latency; on a miss, the data is read from memory.
+    \end{itemize}
+\end{concept}
+
+\begin{observation}{Invalidate vs.\ Update}{invalidate-vs-update}
+    Write invalidate pays the bus only on the \emph{first} write to a shared block, while write update pays it on \emph{every} write. Since bus bandwidth is the scarce resource in a snooping multiprocessor, write invalidate is the strategy adopted in practice.
+\end{observation}
+
+\subsection{The MSI Protocol}
+\label{subsec:msi_protocol}
+
+A write-invalidate protocol with write-back caches associates one of three states with each cache line:
+\begin{itemize}
+    \item \textbf{Invalid (I):} the line is not loaded in the cache (or its copy has been invalidated);
+    \item \textbf{Shared (S):} the line is valid and possibly shared with other processors; it can only be read;
+    \item \textbf{Exclusive / Modified (M):} all other copies have been invalidated; this cache holds the only, possibly dirty, copy and can read and write it.
+\end{itemize}
+Only writes to \emph{shared} lines need an invalidation broadcast. After the invalidation the line is marked exclusive (modified), and further writes by the same processor generate no bus traffic.
+
+Each cache controller implements a finite-state machine driven by two sources of events, shown in \cref{fig:msi_protocol}: the requests of its own processor (top) and the requests of other processors observed on the bus (bottom).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=Stealth, node distance=4cm, every state/.style={minimum size=1.5cm, align=center, font=\small}, every node/.append style={font=\scriptsize}]
+    \node[state] (I) {Invalid};
+    \node[state] (S) [right=3.5cm of I] {Shared\\(read only)};
+    \node[state] (E) [below=3.5cm of I] {Exclusive\\(read/write)};
+
+    \draw[->] (I) -- node[above, align=center] {CPU read\\\textbf{place read miss on bus}} (S);
+    \draw[->] (I) -- node[left, align=center] {CPU write\\\textbf{place write}\\\textbf{miss on bus}} (E);
+    \draw[->] (S) edge[loop above] node[above, align=center] {CPU read hit\\CPU read miss: \textbf{place read miss on bus}} (S);
+    \draw[->, very thick, unitnred] (S.south west) to[bend left=10] node[sloped, below, align=center] {CPU write hit: \textbf{place invalidate on bus}\\CPU write miss: \textbf{place write miss on bus}} (E.north east);
+    \draw[->] (E.east) to[bend right=30] node[sloped, below, align=center] {CPU read miss: \textbf{write-back block,}\\\textbf{place read miss on bus}} (S.south);
+    \draw[->] (E) edge[loop below] node[below, align=center] {CPU read hit, CPU write hit\\CPU write miss: \textbf{write-back block,}\\\textbf{place write miss on bus}} (E);
+\end{tikzpicture}
+\par\bigskip
+\begin{tikzpicture}[>=Stealth, every state/.style={minimum size=1.5cm, align=center, font=\small}, every node/.append style={font=\scriptsize}]
+    \node[state] (I) {Invalid};
+    \node[state] (S) [right=3.5cm of I] {Shared\\(read only)};
+    \node[state] (E) [below=3.5cm of I] {Exclusive\\(read/write)};
+
+    \draw[->] (S) -- node[above, align=center] {write miss or\\invalidate\\for this block} (I);
+    \draw[->] (S) edge[loop below] node[below, align=center] {read miss\\for this block} (S);
+    \draw[->] (E) -- node[left, align=center] {write miss\\for this block:\\\textbf{write-back block;}\\\textbf{abort memory}\\\textbf{access}} (I);
+    \draw[->] (E) -- node[sloped, below, align=center] {read miss for this block:\\\textbf{write-back block;}\\\textbf{abort memory access}} (S);
+\end{tikzpicture}
+\caption{MSI write-invalidate protocol for a write-back cache. Top: transitions caused by requests of the local processor. Bottom: transitions caused by requests observed on the bus. Bold text denotes the action taken by the cache controller; the highlighted transition is the write to a shared line, the only one that broadcasts an invalidation.}
+\label{fig:msi_protocol}
+\end{figure}
+
+\begin{observation}{Why the Exclusive Owner Aborts the Memory Access}{msi-abort}
+    When a line is in the exclusive state, memory holds a stale value. If another processor misses on that block, the owner must supply the up-to-date data: it writes the block back and aborts the memory access that would otherwise return the stale value. On a remote \emph{read} miss the owner keeps a shared copy; on a remote \emph{write} miss it invalidates its copy.
+\end{observation}
