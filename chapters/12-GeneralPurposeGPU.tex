@@ -209,3 +209,360 @@ Internally, the \gls{gpu} device is organized as an array of parallel compute co
 \caption{Heterogeneous \glsfmtshort{cpu}--\glsfmtshort{gpu} system architecture showing separate host/device memory spaces and hierarchical multi-core, multi-lane \glsfmtshort{gpu} compute organization.}
 \label{fig:gpu_host_device_arch}
 \end{figure}
+
+% ==========================================================
+\section{The CUDA Programming Model}
+\label{sec:cuda_programming_model}
+
+NVIDIA's \textbf{CUDA} (Compute Unified Device Architecture) exposes the host--device organization of \cref{sec:gpu_architecture_workflow} as an extension of C. The goal here is not the API itself but the \emph{concepts} it makes visible: how work is decomposed into threads, how threads map onto hardware, and why memory access patterns dominate performance.
+
+\subsection{Host Code, Device Code and Memory Management}
+
+A CUDA source file (extension \texttt{.cu}, compiled by \texttt{nvcc}, which delegates host code to \texttt{gcc}) contains both host and device code, distinguished by function qualifiers:
+\begin{itemize}
+    \item \texttt{\_\_host\_\_}: ordinary host code, runs on the \gls{cpu};
+    \item \texttt{\_\_global\_\_}: device code that can be \emph{called from the host} (a \textbf{kernel});
+    \item \texttt{\_\_device\_\_}: device code callable only from other device code.
+\end{itemize}
+
+Host and device memories are \textbf{separate}. The device has its own \emph{global} memory (large, off-chip) and \emph{shared} memory (small, on-chip). The host drives all data movement explicitly:
+\begin{enumerate}
+    \item allocate device global memory with \texttt{cudaMalloc}, release it with \texttt{cudaFree};
+    \item copy data with \texttt{cudaMemcpy(dst, src, count, kind)}, where \texttt{kind} is \texttt{cudaMemcpyHostToDevice} or \texttt{cudaMemcpyDeviceToHost};
+    \item launch the kernel on the device;
+    \item copy the results back.
+\end{enumerate}
+
+\subsection{Kernels and Launch Configuration}
+
+A kernel describes the work of \emph{one} thread; at launch, many copies of it run concurrently. The launch syntax specifies how many threads are created and how they are grouped:
+\[
+    \texttt{kernel<<< nblocks, threads\_per\_block >>>(args);}
+\]
+For example \texttt{<<<1,1>>>} creates one block with one thread, \texttt{<<<1,1024>>>} one block of 1024 threads, and \texttt{<<<4,256>>>} four blocks of 256 threads each. Kernel launches are \emph{asynchronous}: the host must call \texttt{cudaDeviceSynchronize()} to wait for completion (e.g., before timing or reading results).
+
+\begin{concept}{CUDA Programming Model}{cuda-model}
+    \begin{itemize}
+        \item All threads execute the \emph{same} kernel code; each thread handles a different part of the data (in the limit, one element).
+        \item Threads are organized in \textbf{blocks}; threads of the same block can synchronize and share on-chip memory.
+        \item Threads of \emph{different} blocks are totally independent and may be scheduled in any order.
+        \item Hardware resources (registers, shared memory) are assigned \emph{per block}.
+    \end{itemize}
+\end{concept}
+
+\subsection{Thread Indexing}
+
+Partitioning the data among threads is \emph{not} automatic: the kernel must compute which element each thread owns. Every thread sees built-in variables set differently for each thread:
+\begin{itemize}
+    \item \texttt{blockIdx.x}: index of the block within the grid;
+    \item \texttt{blockDim.x}: number of threads per block;
+    \item \texttt{threadIdx.x}: index of the thread within its block.
+\end{itemize}
+The \textbf{global index} of a thread is therefore
+\begin{equation}
+    i = \texttt{blockIdx.x} \cdot \texttt{blockDim.x} + \texttt{threadIdx.x}.
+\end{equation}
+
+\begin{lstlisting}[language=C, caption={Vector addition with one thread per element}]
+__global__ void sumArraysOnDevice(float *A, float *B, float *C, const int N) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < N) C[i] = A[i] + B[i];   // guard: the last block may have extra threads
+}
+
+int threads_per_block = 512;
+int number_of_blocks  = (nElem + threads_per_block - 1) / threads_per_block;
+sumArraysOnDevice<<<number_of_blocks, threads_per_block>>>(d_A, d_B, d_C, nElem);
+cudaDeviceSynchronize();
+\end{lstlisting}
+
+The number of blocks is the array size divided by the block size, rounded \emph{up} ($\lceil N/B \rceil$). If $N$ is not a multiple of the block size, some threads of the last block fall outside the array, hence the bounds check \texttt{if (i < N)}.
+
+\begin{example}{Vector Addition: Host vs.\ Device}{cuda-vector-add-timing}
+    Adding two arrays of $2^{24} = 16{,}777{,}216$ floats (Tesla K80, 562~MHz, 4992 cores, vs.\ an Intel Xeon E5-2640 v3):
+    \begin{itemize}
+        \item \textbf{Host (sequential loop):} 68~ms.
+        \item \textbf{Device, \texttt{<<<1,1>>>}} (one thread running the whole loop): 4.8~s, about $70\times$ \emph{slower} than the \gls{cpu}. A single \gls{gpu} thread is far weaker than a latency-optimized core.
+        \item \textbf{Device, \texttt{<<<32768,512>>>}} (one thread per element): 1.8~ms, i.e., $38\times$ faster than the host and $\approx 2666\times$ faster than the single-thread kernel (not $16$ million times: there are only so many cores).
+    \end{itemize}
+    A block holds at most 1024 threads, so a single block of $2^{24}$ threads is illegal; $16384 \times 1024$ and $32768 \times 512$ both work. Sweeping the block size from 1024 down to 32 changes performance by up to $2\times$, with very small blocks (32 threads) being the slowest.
+\end{example}
+
+\begin{observation}{The Transfer Bottleneck}{cuda-transfer-bottleneck}
+    Profiling the same program with \texttt{nvprof} shows that the two host-to-device copies take $\approx 22\,\text{ms}$ and the device-to-host copy $\approx 10\,\text{ms}$, while the kernel itself takes only $\approx 1.8\,\text{ms}$. For a low-arithmetic-intensity kernel such as vector addition, the time is dominated by data transfer (cf.\ \cref{obs:gpu-pcie-bottleneck}); overlapping transfers and computation with \emph{streams} (\cref{sec:cuda_streams}) mitigates this.
+\end{observation}
+
+% ==========================================================
+\section{Execution Model: Warps and Streaming Multiprocessors}
+\label{sec:gpu_execution_model}
+
+\subsection{Warps}
+
+\begin{definition}{Warp}{warp}
+    A \textbf{warp} is a group of $32$ consecutive threads of a block. The warp is the basic \emph{scheduling unit} of the \gls{gpu}: all threads of a warp execute the same instruction at the same time, each on its own data (\gls{simt} execution).
+\end{definition}
+
+Threads are always allocated in whole warps, regardless of the block size: a block with a single thread still occupies a full warp (31 lanes unused).
+
+\begin{example}{Warp Allocation}{warp-allocation}
+    A block of $78$ threads needs $\lceil 78/32 \rceil = 3$ warps ($32 + 32 + 14$ threads), i.e., $96$ thread slots of which $96 - 78 = 18$ are wasted \emph{in every block}. Block sizes should therefore be multiples of $32$.
+\end{example}
+
+Different warps execute the same code but are scheduled independently: they run asynchronously and may be at different points of the computation. The hardware can switch to a different warp at every clock cycle, which is \textbf{fine-grained multithreading} (\cref{ch:thread_level_parallelism}) applied to \gls{simd} execution.
+
+\subsection{Streaming Multiprocessors}
+
+The \gls{gpu} cores of \cref{fig:gpu_host_device_arch} are called \textbf{Streaming Multiprocessors (SMs)}. A Kepler SM contains, for instance, 192 CUDA cores, 64 double-precision units, 32 special-function units, 32 load/store units, 4 warp schedulers with 8 dispatch units, 65536 32-bit registers and 64~KB of shared memory.
+
+\begin{concept}{Block-to-SM Assignment}{block-to-sm}
+    Each block is \textbf{statically} assigned to one SM and never spans multiple SMs; all its warps execute on that SM, possibly interleaved with warps of other blocks. If there are more blocks than SMs, several blocks are scheduled on each SM (e.g., 12 blocks on 4 SMs give 3 blocks per SM, on 8 SMs some SMs get 2 blocks and others 1). Because blocks are independent, the same program runs unmodified on \glspl{gpu} with any number of SMs (\cref{cpt:gpu-block-scalability}).
+\end{concept}
+
+\subsection{Latency Hiding and Occupancy}
+
+\glspl{cpu} hide latency with dynamic scheduling and out-of-order execution, which require many \emph{independent instructions}. \glspl{gpu} hide latency with multithreading, which requires many \emph{independent warps}: when a warp stalls on a memory access, the scheduler issues instructions from other ready warps.
+
+\begin{definition}{Occupancy}{occupancy}
+    \[
+        \text{Occupancy} = \frac{\text{average number of active warps per cycle}}{\text{maximum number of warps supported by the SM}}
+    \]
+    High occupancy means many warps are available to cover memory latency.
+\end{definition}
+
+The number of warps that can be resident on an SM is bounded by several hardware limits, any of which can become the bottleneck. For the Tesla K80 (two \glspl{gpu} with 13 SMs each):
+\begin{itemize}
+    \item at most $64$ warps ($2048$ threads) per SM;
+    \item at most $16$ blocks per SM;
+    \item 65536 32-bit registers per SM, at most 255 per thread;
+    \item at most 48~kB of shared memory per SM, shared among the threads of a block.
+\end{itemize}
+
+\begin{example}{Which Limit Bounds Occupancy?}{occupancy-limits}
+    On a K80 SM (64 warps, 16 blocks, 65536 registers):
+    \begin{itemize}
+        \item \textbf{Blocks of 64 threads (2 warps):} the 16-block limit allows only $16 \times 2 = 32$ warps, i.e., $50\%$ occupancy. To reach 64 warps with 16 blocks, each block needs at least $64/16 = 4$ warps ($128$ threads).
+        \item \textbf{Blocks of 256 threads, 64 registers per thread:} registers allow $65536/64 = 1024$ threads $= 32$ warps, again $50\%$ occupancy, even though the thread limit would allow 2048.
+        \item \textbf{Blocks of 256 threads, 32 registers per thread:} $65536/32 = 2048$ threads $= 8$ blocks $= 64$ warps: full occupancy.
+    \end{itemize}
+    Blocks that are too small hit the block limit; blocks that are too large (or use too many registers or too much shared memory) hit the resource limits.
+\end{example}
+
+\subsection{Warp Divergence}
+
+\begin{definition}{Warp Divergence}{warp-divergence}
+    \textbf{Divergence} occurs when threads of the same warp take different paths at a branch (e.g., an \texttt{if} whose condition depends on per-thread data). Since the warp executes one instruction at a time, both paths are executed \emph{sequentially}: threads not on the current path are masked off and do not write their results, similarly to predication (\cref{sec:vliw_predication}) and vector masks (\cref{subsec:vector_mask_registers}).
+\end{definition}
+
+With a two-way branch, a divergent warp spends the time of the \texttt{then} clause \emph{plus} the time of the \texttt{else} clause, and only part of its lanes do useful work in each. Divergence is a problem only \emph{within} a warp: if all threads of a warp take the same path, there is no penalty, even if different warps take different paths.
+
+% ==========================================================
+\section{Multidimensional Grids and Memory Access Patterns}
+\label{sec:gpu_grids_memory_patterns}
+
+\subsection{2D and 3D Grids}
+
+Threads of a block can be organized in 1, 2 or 3 dimensions (\texttt{threadIdx.x}, \texttt{.y}, \texttt{.z}), and blocks can likewise be arranged in a 1D, 2D or 3D \textbf{grid} (\texttt{blockIdx}). Matching the thread layout to the data layout simplifies index computation. Dimensions are given with the \texttt{dim3} type:
+
+\begin{lstlisting}[language=C, caption={Matrix addition on a 2D grid (matrix stored in row-major order)}]
+__global__ void sumMatrix(float *A, float *B, float *C, const int nx, const int ny) {
+    int ix  = blockIdx.x * blockDim.x + threadIdx.x;   // column
+    int iy  = blockIdx.y * blockDim.y + threadIdx.y;   // row
+    int idx = iy * nx + ix;                            // offset in linear memory
+    if (ix < nx && iy < ny) C[idx] = A[idx] + B[idx];
+}
+
+dim3 threads(32, 32);                                  // 1024 threads per block
+dim3 blocks((nx + threads.x - 1) / threads.x, (ny + threads.y - 1) / threads.y);
+sumMatrix<<<blocks, threads>>>(d_A, d_B, d_C, nx, ny);
+\end{lstlisting}
+
+\subsection{The Shape of the Block Determines the Access Pattern}
+
+Warps are formed from consecutive values of \texttt{threadIdx.x}. With the matrix stored in row-major order:
+\begin{itemize}
+    \item \textbf{Many threads along $x$} (e.g., \texttt{dim3 threads(1024,1)}): the 32 threads of a warp access 32 \emph{consecutive} elements of a row, i.e., contiguous memory.
+    \item \textbf{Many threads along $y$} (e.g., \texttt{dim3 threads(1,1024)}): the 32 threads of a warp access 32 elements of a \emph{column}, each one a full row apart ($4\,\text{B} \times n_x$ bytes); for $n_x = 4096$, consecutive threads are 16384 bytes apart.
+\end{itemize}
+Both configurations perform the same arithmetic, yet the second is dramatically slower: blocks of shape $(1, 256)$ or $(1, 1024)$ are much slower than $(256, 1)$ or $(1024, 1)$.
+
+\begin{example}{Counting Global Load Transactions}{gld-transactions}
+    Add two $4096 \times 4096$ float matrices ($2^{24}$ elements, 16384 blocks of 1024 threads, 524288 warps). Each warp issues two loads (one from $A$, one from $B$), each requesting $32 \times 4 = 128$ bytes.
+    \begin{itemize}
+        \item \textbf{Row-wise warps}, blocks $(32,32)$ or $(1024,1)$: each load is served by one transaction, so
+        \[
+            524288 \times 2 = 1048576\ \text{transactions},\qquad \text{load efficiency } 100\%.
+        \]
+        \item \textbf{Column-wise warps}, blocks $(1,1024)$: the 32 addresses fall in 32 different lines, so each load needs 32 transactions:
+        \[
+            524288 \times 64 = 33554432\ \text{transactions}.
+        \]
+        With 32-byte transactions, $32 \times 32 = 1024$ bytes are moved to deliver 128 requested bytes: load efficiency $128/1024 = 12.5\%$.
+    \end{itemize}
+    These are the values reported by \texttt{nvprof --metrics gld\_transactions,gld\_efficiency}.
+\end{example}
+
+% ==========================================================
+\section{Parallel Reduction and Synchronization}
+\label{sec:gpu_reduction}
+
+A \textbf{reduction} combines all elements of an array with an associative operator (e.g., the sum). Sequentially it is a single loop with an accumulator; in parallel it is computed as a tree in $\log_2 N$ steps.
+
+\subsection{Neighbored-Pair Reduction and Race Conditions}
+
+In the \emph{neighbored-pair} scheme, at each step a thread adds two elements that are \texttt{stride} apart, writing the result \emph{in place}; the stride doubles at every step ($1, 2, 4, \ldots$), and the partial sums move towards element 0.
+
+\begin{definition}{Race Condition}{race-condition}
+    Warps are executed in any order, with no implicit synchronization. If a warp proceeds to the next step of the reduction before another warp has written its partial result, it reads stale data and the final result is wrong. This dependence of the result on the relative timing of threads is a \textbf{race condition}.
+\end{definition}
+
+The barrier \texttt{\_\_syncthreads()} stops every thread of the block until all threads of the block reach it; all global and shared memory accesses made before the barrier are then visible to all threads of the block. Its cost is that warps sit idle while waiting.
+
+\begin{observation}{Synchronization Scopes}{sync-scopes}
+    \begin{itemize}
+        \item Threads in the same \textbf{warp} execute in lockstep.
+        \item Threads in the same \textbf{block} synchronize with \texttt{\_\_syncthreads()}.
+        \item Threads in \textbf{different blocks} cannot synchronize: each block reduces its own portion and writes one partial result; the host waits for the kernel to terminate (\texttt{cudaDeviceSynchronize()}) and then combines the partial results of all blocks.
+        \item The host synchronizes with the device through \texttt{cudaDeviceSynchronize()}.
+    \end{itemize}
+\end{observation}
+
+\begin{lstlisting}[language=C, caption={Neighbored-pair reduction within a block (divergent version)}]
+__global__ void reduceNeighbored(int *g_idata, int *g_odata, unsigned int n) {
+    unsigned int tid = threadIdx.x;
+    unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int *idata = g_idata + blockIdx.x * blockDim.x;   // this block's portion
+    if (idx >= n) return;
+    for (int stride = 1; stride < blockDim.x; stride *= 2) {
+        if ((tid % (2 * stride)) == 0)
+            idata[tid] += idata[tid + stride];
+        __syncthreads();                               // wait for the whole step
+    }
+    if (tid == 0) g_odata[blockIdx.x] = idata[0];      // one partial sum per block
+}
+\end{lstlisting}
+
+\subsection{Reducing Divergence}
+
+In the version above, only threads with \texttt{tid} multiple of $2 \cdot \texttt{stride}$ work: half the threads in the first step, a quarter in the second, and so on. Active and idle threads are interleaved inside \emph{every} warp, so every warp diverges at every step.
+
+\begin{concept}{Reduction Variants}{reduction-variants}
+    \begin{itemize}
+        \item \textbf{Neighbored, less divergence:} compute the element index as $\texttt{index} = 2 \cdot \texttt{stride} \cdot \texttt{tid}$ and let thread \texttt{tid} work only if $\texttt{index} < \texttt{blockDim.x}$. The \emph{first} threads of the block do all the work, so whole warps are either fully active or fully idle; idle warps are not scheduled at all. Divergence appears only when fewer than 32 threads remain active.
+        \item \textbf{Interleaved pairs:} start with $\texttt{stride} = \texttt{blockDim.x}/2$ and halve it at each step; thread \texttt{tid} is active if $\texttt{tid} < \texttt{stride}$ and adds the element one stride away. Same divergence as the previous variant, but a better memory access pattern: active threads touch contiguous elements.
+        \item \textbf{Unrolling:} each block first adds two (or more) portions of the array, then reduces. Half as many blocks are needed, and each thread issues more independent memory operations, so memory latency is hidden better.
+        \item \textbf{Warp unrolling:} once only 32 threads remain they belong to a single warp, which executes in lockstep, so the last steps can be written out explicitly without \texttt{\_\_syncthreads()}. The array must be accessed through a \texttt{volatile} pointer, otherwise the compiler may keep values in registers and the threads would not see each other's writes.
+    \end{itemize}
+    Each variant improves execution time over the previous one; the unrolled versions give the largest gains.
+\end{concept}
+
+\begin{lstlisting}[language=C, caption={Interleaved-pair reduction loop and warp unrolling}]
+for (int stride = blockDim.x / 2; stride > 32; stride >>= 1) {
+    if (tid < stride) idata[tid] += idata[tid + stride];
+    __syncthreads();
+}
+if (tid < 32) {                        // last warp: lockstep, no barrier needed
+    volatile int *vmem = idata;
+    vmem[tid] += vmem[tid + 32];  vmem[tid] += vmem[tid + 16];
+    vmem[tid] += vmem[tid +  8];  vmem[tid] += vmem[tid +  4];
+    vmem[tid] += vmem[tid +  2];  vmem[tid] += vmem[tid +  1];
+}
+\end{lstlisting}
+
+% ==========================================================
+\section{The \glsfmtshort{gpu} Memory Hierarchy}
+\label{sec:gpu_memory_hierarchy}
+
+\subsection{Global Memory and Pinned Transfers}
+
+Global memory is allocated and filled by the host. Because host memory is virtual and pageable, the driver must first copy data into \textbf{page-locked} (\emph{pinned}) memory before transferring it to the device. Allocating host buffers directly as pinned memory (\texttt{cudaMallocHost} / \texttt{cudaFreeHost} instead of \texttt{malloc} / \texttt{free}) avoids this extra copy and speeds up transfers.
+
+\subsection{Aligned and Coalesced Accesses}
+
+Global memory transactions go through the caches, whose lines are 128 bytes (L1) or 32 bytes (L2). A warp of 32 threads loading one 4-byte word each requests exactly $32 \times 4 = 128$ bytes, i.e., one L1 line.
+
+\begin{definition}{Aligned and Coalesced Access}{aligned-coalesced}
+    A warp access is
+    \begin{itemize}
+        \item \textbf{aligned} if the first address is the start of a cache line;
+        \item \textbf{coalesced} if the warp accesses contiguous addresses, using all the elements of the line.
+    \end{itemize}
+    An aligned and coalesced warp access is served by a \emph{single} memory transaction, which gives the highest performance.
+\end{definition}
+
+\begin{itemize}
+    \item \textbf{Misaligned but contiguous:} the data straddles two lines, so two transactions are needed and part of the fetched bandwidth is wasted.
+    \item \textbf{All threads read the same word:} one transaction, but only 4 of the 128 bytes are used.
+    \item \textbf{Random addresses:} in the worst case the 32 addresses fall in 32 different lines and require 32 sequential transactions: the lowest possible performance.
+\end{itemize}
+
+\paragraph{Data layout: AoS vs.\ SoA.} An \emph{array of structures} (e.g., \texttt{struct point \{float x, y;\} p[N]}) interleaves the fields in memory, so a warp reading only \texttt{x} touches every other word. A \emph{structure of arrays} (\texttt{struct \{float x[N], y[N];\}}) keeps each field contiguous and is preferred on \glspl{gpu}, since it yields coalesced accesses.
+
+\begin{concept}{Goals of Memory Tuning}{gpu-memory-tuning}
+    \begin{itemize}
+        \item Use aligned and coalesced accesses whenever possible.
+        \item Keep enough memory operations in flight to hide memory latency: expose independent memory operations, e.g., by unrolling so that each thread or block handles several elements (reducing the number of blocks accordingly).
+        \item Experiment with grid and block sizes, and with the L1 cache enabled or disabled (compiler flags \texttt{-Xptxas -dlcm=ca} / \texttt{-dlcm=cg}).
+    \end{itemize}
+\end{concept}
+
+\subsection{Shared Memory and Bank Conflicts}
+
+\begin{definition}{Shared Memory}{shared-memory}
+    \textbf{Shared memory} is a small, low-latency on-chip memory shared by all threads of a block (declared in the kernel with \texttt{\_\_shared\_\_}, statically sized per block). It is explicitly managed by the program and lets the threads of a block cooperate on a problem, acting as a software-managed cache (\emph{scratchpad}).
+\end{definition}
+
+Shared memory is divided into $32$ \textbf{banks} (each 4 or 8 bytes wide, configurable on recent architectures), so that the 32 threads of a warp can access it in parallel, exactly as the interleaved memory banks of vector processors (\cref{subsec:vector_memory_banks}):
+\begin{itemize}
+    \item if the 32 threads of a warp access 32 \emph{different} banks, the access completes in a single transaction;
+    \item if several threads access \emph{different addresses in the same bank}, a \textbf{bank conflict} occurs and the accesses are serialized, up to 32 transactions in the worst case.
+\end{itemize}
+
+\begin{example}{Reduction in Shared Memory}{reduce-shared}
+    Each thread first copies its element from global to shared memory (\texttt{smem[tid] = idata[tid]}), followed by \texttt{\_\_syncthreads()}; the reduction tree then operates entirely in shared memory and only the final per-block result is written to global memory. Far fewer global memory transactions are issued, and the kernel runs $1.68\times$ faster than the global-memory version ($483\,\mu\text{s}$ vs.\ $813\,\mu\text{s}$).
+\end{example}
+
+\begin{example}{Matrix Transpose}{matrix-transpose}
+    A transpose (\texttt{out[ix*ny + iy] = in[iy*nx + ix]}) can never be coalesced on both sides with global memory alone: reading by rows is coalesced but writing by columns is strided, and vice versa. With shared memory, each block reads a tile by rows (coalesced), transposes it in shared memory (where strided access is cheap), and writes it back to global memory by rows (coalesced).
+\end{example}
+
+\subsection{Constant Memory}
+
+\textbf{Constant memory} is read-only for the device and written by the host (\texttt{cudaMemcpyToSymbol}). It resides in global memory but has a dedicated on-chip cache. It is efficient when \emph{all threads of a warp read the same location} (broadcast); other patterns are serialized. Typical use: the coefficients of a convolution kernel, declared as \texttt{\_\_constant\_\_ int coef[9];}, which every thread reads in the same order.
+
+\subsection{Shuffle Instructions}
+
+Threads of the same \emph{warp} can exchange register values directly with the \textbf{shuffle} instructions, faster than going through shared memory but limited to a warp. \texttt{\_\_shfl(var, srcLane, width)} returns the value of \texttt{var} held by lane \texttt{srcLane} (with $\texttt{laneId} = \texttt{threadIdx.x} \bmod 32$); \texttt{width} (a power of 2 up to 32) splits the warp into independent segments. Variants shift values up or down by a delta (\texttt{\_\_shfl\_up}, \texttt{\_\_shfl\_down}) or exchange with the lane given by an XOR mask (\texttt{\_\_shfl\_xor}, used for butterfly exchanges).
+
+\begin{table}[htbp]
+\centering
+\caption{Summary of the \glsfmtshort{gpu} Memory Spaces}
+\label{tab:gpu_memory_spaces}
+\small
+\begin{tabularx}{\textwidth}{|l|l|Y|Y|}
+\hline
+\textbf{Memory} & \textbf{Location} & \textbf{Scope} & \textbf{Best Access Pattern} \\ \hline
+Registers & On-chip & One thread & Private; limited per SM (bounds occupancy) \\ \hline
+Shared & On-chip & Threads of a block & Different banks per thread (no bank conflicts) \\ \hline
+Global & Off-chip (cached L1/L2) & All threads and host & Aligned and coalesced per warp \\ \hline
+Constant & Off-chip, cached on-chip & All threads (read-only) & All threads read the same address \\ \hline
+\end{tabularx}
+\end{table}
+
+% ==========================================================
+\section{Streams: Overlapping Transfers and Computation}
+\label{sec:cuda_streams}
+
+In the standard flow (copy in, launch, copy out) the copies are synchronous and the host must wait for the kernel before copying results back, so transfers and computation never overlap.
+
+\begin{definition}{Stream}{cuda-stream}
+    A \textbf{stream} is a sequence of operations (copies, kernel launches) that execute in order and may depend on each other. Operations in \emph{different} streams may execute concurrently. All previous examples implicitly used the default (\texttt{NULL}) stream.
+\end{definition}
+
+Copies issued with \texttt{cudaMemcpyAsync(..., stream)} return immediately, so the host can keep issuing work on other streams; asynchronous copies require \emph{pinned} host memory. Kernels are launched on a stream with \texttt{kernel<<<grid, block, sharedMem, stream>>>}, and \texttt{cudaStreamSynchronize} waits for one stream.
+
+\begin{concept}{Pipelining with Streams}{streams-pipelining}
+    Partition the data into chunks and assign each chunk to a different stream, issuing copy-in / kernel / copy-out on each. While one stream computes, another transfers its data, as in a pipeline. In the vector-addition example with several streams, the profiler (\texttt{nvvp}) shows copies overlapping with kernel execution and a $35\%$ reduction in total execution time.
+\end{concept}
+
+\subsection{Dynamic Parallelism}
+
+With \textbf{dynamic parallelism}, a kernel can itself launch a new grid: a \emph{parent} thread starts a \emph{child} grid. The launch is asynchronous, so the parent may continue, but the parent grid is considered complete only when all its child grids have completed. This enables recursive algorithms directly on the device.

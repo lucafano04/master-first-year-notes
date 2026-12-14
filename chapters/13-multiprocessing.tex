@@ -165,3 +165,128 @@ Each cache controller implements a finite-state machine driven by two sources of
 \begin{observation}{Why the Exclusive Owner Aborts the Memory Access}{msi-abort}
     When a line is in the exclusive state, memory holds a stale value. If another processor misses on that block, the owner must supply the up-to-date data: it writes the block back and aborts the memory access that would otherwise return the stale value. On a remote \emph{read} miss the owner keeps a shared copy; on a remote \emph{write} miss it invalidates its copy.
 \end{observation}
+
+\subsection{Complications and Extensions of MSI}
+\label{subsec:msi_extensions}
+
+The state diagram of \cref{fig:msi_protocol} assumes that each transition is \emph{atomic}. In a real system an operation is a sequence of steps (detect the miss, acquire the bus, receive the response), and other processors' requests can interleave with them. This opens the possibility of \textbf{races} and \textbf{deadlocks}. A simple solution is to let the processor that sends an invalidation hold the bus until all other processors have received it.
+
+The basic MSI protocol is usually extended with additional states:
+\begin{itemize}
+    \item \textbf{MESI}: adds an \textbf{Exclusive} state for a \emph{clean} block held by only one cache (the Modified state keeps the meaning of the dirty, exclusive copy). A processor that reads a block nobody else has gets it in state E; a later write moves it to M \emph{without} broadcasting an invalidation, since no other copy can exist.
+    \item \textbf{MOESI}: adds an \textbf{Owned} state. The block is modified and may be shared with other caches, while the memory copy is stale; the owner (and only the owner) supplies the data on misses and must write it back when it is replaced. This avoids writing the block back to memory every time a modified block becomes shared.
+\end{itemize}
+
+\subsection{Scaling Limits of Snooping}
+
+The shared bus and the snooping bandwidth become the bottleneck as the number of processors grows: every miss is broadcast, and every cache must check every request. Techniques to push the limit further include:
+\begin{itemize}
+    \item \textbf{duplicating the tags}, so that snoop lookups do not compete with the processor's own accesses;
+    \item placing a \textbf{directory in the outermost (shared) cache}, which records which cores hold each block, so requests are forwarded only to them;
+    \item replacing the bus with \textbf{crossbars or point-to-point networks} connected to \textbf{banked memory}.
+\end{itemize}
+Without a bus, there is no single medium to broadcast on and serialize requests: this leads to directory protocols.
+
+\section{Directory-Based Protocols}
+\label{sec:directory_protocols}
+
+\begin{definition}{Directory}{directory}
+    A \textbf{directory} keeps track of the status of every block of memory: which caches hold a copy of the block, and whether the block is dirty. Coherence actions are sent \emph{point to point} only to the nodes concerned, instead of being broadcast.
+\end{definition}
+
+In a multicore chip the directory can be implemented in the \textbf{shared L3 cache}, keeping for each block a bit vector with one bit per core. This does not scale beyond the cores sharing that L3; for larger systems (\gls{dsm}) the directory is \textbf{distributed} along with the memory: each node holds the directory entries of the memory blocks it hosts.
+
+\subsection{Directory States}
+
+For each memory block the directory records one of three states:
+\begin{itemize}
+    \item \textbf{Uncached:} no processor has a copy of the block.
+    \item \textbf{Shared:} one or more nodes have the block cached, and the value in memory is up to date. The directory keeps the \emph{set of IDs} of the sharing nodes (the \emph{sharers}).
+    \item \textbf{Modified (exclusive):} exactly one node has a copy, and the value in memory is out of date. The directory records the ID of this \emph{owner} node.
+\end{itemize}
+The caches themselves use the same three states as in the snooping protocol (invalid, shared, modified), but they react to messages from the directory instead of to bus transactions.
+
+\subsection{Nodes and Messages}
+
+Three kinds of nodes take part in a transaction:
+\begin{itemize}
+    \item the \textbf{local node}, where the request originates;
+    \item the \textbf{home node}, where the memory location and its directory entry reside;
+    \item a \textbf{remote node}, which holds a copy of the cache block (as sharer or owner).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Messages of a directory protocol (P = requesting processor, A = block address, D = data)}
+\label{tab:directory_messages}
+\small
+\begin{tabularx}{\textwidth}{|l|l|Y|}
+\hline
+\textbf{Message} & \textbf{From $\rightarrow$ To} & \textbf{Meaning} \\ \hline
+Read miss (P, A) & local $\rightarrow$ home & P has a read miss at A; requests the data and to become a sharer \\ \hline
+Write miss (P, A) & local $\rightarrow$ home & P has a write miss at A; requests the data and to become the exclusive owner \\ \hline
+Invalidate (A) & home $\rightarrow$ remote & Invalidate the shared copy of A \\ \hline
+Fetch (A) & home $\rightarrow$ remote & Send the block back to the home node; the remote copy becomes shared \\ \hline
+Fetch/invalidate (A) & home $\rightarrow$ remote & Send the block back to the home node and invalidate the remote copy \\ \hline
+Data value reply (D) & home $\rightarrow$ local & Return the data to the requester \\ \hline
+Data write-back (A, D) & remote $\rightarrow$ home & Write back the (dirty) block \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{Directory Transitions}
+
+The directory reacts to the requests it receives according to the state of the block:
+
+\begin{table}[htbp]
+\centering
+\caption{Directory actions for each block state and request}
+\label{tab:directory_transitions}
+\small
+\begin{tabularx}{\textwidth}{|l|l|Y|l|}
+\hline
+\textbf{State} & \textbf{Request} & \textbf{Actions} & \textbf{New state} \\ \hline
+Uncached & Read miss & Send the data to the requester; sharers $= \{P\}$ & Shared \\ \hline
+Uncached & Write miss & Send the data to the requester; sharers $= \{P\}$ (P is the owner) & Modified \\ \hline
+Shared & Read miss & Send the data from memory; add P to the sharers & Shared \\ \hline
+Shared & Write miss & Send the data to P; send \emph{invalidate} to all sharers; sharers $= \{P\}$ & Modified \\ \hline
+Modified & Read miss & Send \emph{fetch} to the owner, which sends the data to the directory; write it back to memory and forward it to P; sharers $= \{\text{old owner}, P\}$ & Shared \\ \hline
+Modified & Data write-back & The owner replaces the block: write it back to memory; sharers $= \emptyset$ & Uncached \\ \hline
+Modified & Write miss & Send \emph{fetch/invalidate} to the old owner, which sends the data to the directory; forward it to P, the new owner; sharers $= \{P\}$ & Modified \\ \hline
+\end{tabularx}
+\end{table}
+
+\begin{example}{A Directory Transaction Sequence}{directory-sequence}
+    Three nodes P1, P2, P3; block X lives in the memory of a home node and is initially uncached.\par\smallskip
+    {\small\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{2cm}|Y|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}p{2.4cm}|}
+    \hline
+    \textbf{Event} & \textbf{Messages} & \textbf{Directory} & \textbf{Caches} \\ \hline
+    P1 reads X & read miss, data reply & Shared, \{P1\} & P1: S \\ \hline
+    P2 reads X & read miss, data reply & Shared, \{P1, P2\} & P1: S, P2: S \\ \hline
+    P2 writes X & write miss, invalidate to P1, data reply & Modified, \{P2\} & P1: I, P2: M \\ \hline
+    P3 reads X & read miss, fetch to P2, write-back, data reply & Shared, \{P2, P3\} & P2: S, P3: S \\ \hline
+    P1 writes X & write miss, invalidate to P2 and P3, data reply & Modified, \{P1\} & P1: M, P2: I, P3: I \\ \hline
+    \end{tabularx}}\par\smallskip
+    Unlike snooping, each message reaches only the nodes in the sharer set, never all processors.
+\end{example}
+
+\begin{observation}{Snooping vs.\ Directory}{snooping-vs-directory}
+    Snooping relies on a broadcast medium that also serializes the requests: simple and fast for a few processors, but limited by bus bandwidth. A directory keeps the sharing state in one place per block and uses point-to-point messages, so it scales to many nodes, at the cost of directory storage and of an extra hop through the home node on each miss.
+\end{observation}
+
+\section{Beyond Coherence}
+\label{sec:mp_beyond_coherence}
+
+A coherent view of memory is only part of the problem of programming a multiprocessor:
+\begin{itemize}
+    \item tasks must be scheduled efficiently among the processors;
+    \item programs must be free of data races and deadlocks;
+    \item constrained high-level programming models, combined with automatic code generation, are sometimes used to avoid these problems \emph{by construction}.
+\end{itemize}
+
+\subsection{Clusters}
+
+\begin{definition}{Cluster}{cluster}
+    A \textbf{cluster} is a collection of (possibly multiprocessor) systems cooperating over a network. Memory is local to each system and \emph{not shared}: processes communicate by exchanging \textbf{messages} over the network.
+\end{definition}
+
+Clusters rely on standard interconnection topologies and protocols (ring, mesh, shared medium, IP, etc.) and on programming libraries such as \textbf{MPI} (Message Passing Interface), which provides explicit send and receive operations between processes. Within each node, shared-memory programming models such as \textbf{OpenMP} are typically used to exploit the cores of the node.
