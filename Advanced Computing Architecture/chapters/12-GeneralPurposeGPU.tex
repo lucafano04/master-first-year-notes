@@ -1,7 +1,7 @@
 \chapter{General Purpose \glsfmtshortpl{gpu}}
 \label{ch:gpgpu}
 
-While traditional vector architectures and multimedia \gls{simd} extensions accelerate regular array computations within a single core, many modern workloads exhibit massive data parallelism across millions of independent elements. \textbf{General-Purpose Graphics Processing Units (\glsfmtshortpl{gpu})} evolved from fixed-function graphics rendering pipelines into programmable, massively parallel throughput engines capable of executing thousands of concurrent threads across scientific computing, image processing, and machine learning workloads.
+While traditional vector architectures and multimedia \gls{simd} extensions accelerate regular array computations within a single core, many modern workloads exhibit massive data parallelism across millions of independent elements. \textbf{General-Purpose \glsxtrfullpl{gpu}} evolved from fixed-function graphics rendering pipelines into programmable, massively parallel throughput engines capable of executing thousands of concurrent threads across scientific computing, image processing, and machine learning workloads.
 
 \section{Obscenely Parallel Problems}
 \label{sec:obscenely_parallel_problems}
@@ -73,7 +73,7 @@ Because interactive applications depend on single-thread responsiveness, modern 
     \item \textbf{Dynamic Scheduling:} Hardware reservation stations issue instructions as soon as their source operands become ready rather than waiting in strict program order.
     \item \textbf{Out-of-Order Execution:} Independent instructions downstream bypass stalled long-latency operations (such as cache misses or floating-point divisions) to keep functional units utilized.
     \item \textbf{Branch Prediction:} Multi-level tournament and neural branch predictors forecast control flow outcomes across basic blocks, preventing front-end pipeline bubbles.
-    \item \textbf{Speculative Execution:} The processor executes instructions past unresolved branches and memory aliases, committing results via a Reorder Buffer (\glsfmtshort{rob}) only once predictions are confirmed.
+    \item \textbf{Speculative Execution:} The processor executes instructions past unresolved branches and memory aliases, committing results via the \gls{rob} only once predictions are confirmed.
 \end{enumerate}
 
 \begin{concept}{The Throughput Trade-Off in \glsfmtshortpl{gpu}}{gpu-throughput-tradeoff}
@@ -110,10 +110,10 @@ Unlike traditional \gls{simd} vector architectures—which expose fixed vector w
 \begin{tabularx}{\textwidth}{|>{\hsize=0.65\hsize\raggedright\arraybackslash}X|>{\hsize=1.35\hsize\raggedright\arraybackslash}X|>{\hsize=1.0\hsize\raggedright\arraybackslash}X|}
 \hline
 \textbf{Paradigm} & \textbf{Execution Mechanism} & \textbf{Representative Hardware} \\ \hline
-\textbf{\glsfmtshort{sisd}} & No hardware parallelism; a single instruction stream executes sequentially on a single data stream. & Traditional single-core scalar processors \\ \hline
-\textbf{\glsfmtshort{mimd}} & Multiple independent threads execute distinct instruction streams over separate data streams. & Multicore \glspl{cpu}, multiprocessor servers \\ \hline
-\textbf{\glsfmtshort{simd}} & A single instruction operates synchronously across multiple packed or vector data elements. & Vector processors (VMIPS), \gls{cpu} AVX/NEON extensions \\ \hline
-\textbf{\glsfmtshort{simt}} & A single instruction is executed concurrently across multiple threads, each with private registers and data. & General-Purpose \glspl{gpu} (GPGPUs) \\ \hline
+\textbf{\gls{sisd}} & No hardware parallelism; a single instruction stream executes sequentially on a single data stream. & Traditional single-core scalar processors \\ \hline
+\textbf{\gls{mimd}} & Multiple independent threads execute distinct instruction streams over separate data streams. & Multicore \glspl{cpu}, multiprocessor servers \\ \hline
+\textbf{\gls{simd}} & A single instruction operates synchronously across multiple packed or vector data elements. & Vector processors (VMIPS), \gls{cpu} AVX/NEON extensions \\ \hline
+\textbf{\gls{simt}} & A single instruction is executed concurrently across multiple threads, each with private registers and data. & General-Purpose \glspl{gpu} (GPGPUs) \\ \hline
 \end{tabularx}
 \end{table}
 
@@ -126,7 +126,7 @@ Scaling execution to thousands of concurrent threads introduces two foundational
 
 Writing and managing thousands of distinct instruction streams manually is intractable for programmers and prohibitively expensive for hardware schedulers. \gls{gpu} architectures address this through structured execution hierarchy and uniform kernel dispatch:
 \begin{itemize}
-    \item \textbf{Uniform Kernel Execution (\glsfmtshort{simt}):} The programmer writes a single sequential function (a \emph{kernel}) describing the behavior of one thread. At runtime, the \gls{gpu} spawns thousands of instances of this kernel, applying identical instructions across distinct data indices.
+    \item \textbf{Uniform Kernel Execution (\gls{simt}):} The programmer writes a single sequential function (a \emph{kernel}) describing the behavior of one thread. At runtime, the \gls{gpu} spawns thousands of instances of this kernel, applying identical instructions across distinct data indices.
     \item \textbf{Hierarchical Thread Blocks:} Threads are grouped into structured, multi-dimensional batches called \textbf{thread blocks} (or \emph{workgroups}). Grouping threads into fixed-size blocks allows the hardware to dispatch entire blocks onto individual compute units with minimal scheduling state and reduced caching hardware.
 \end{itemize}
 
